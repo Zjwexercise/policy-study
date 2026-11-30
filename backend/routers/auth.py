@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Depends, Header, Request
 from pydantic import BaseModel, Field
 
 from database import get_db
+from routers.workbooks import purge_workbook_from_records_dict, reset_workbook_sqlite_data
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -341,14 +342,61 @@ def sync_records(
     except Exception as e:
         pass
 
+    # 清理并对齐各试卷的「二刷重置时间戳墓碑」，防止离线旧缓存覆盖重置操作
+    client_rec = dict(req.client_records or {})
+    reset_wb_ids = set()
+    for key in list(server_records.keys()) + list(client_rec.keys()):
+        if key.startswith("policy_wb_reset_at_"):
+            wb_part = key[len("policy_wb_reset_at_"):]
+            if wb_part.isdigit():
+                reset_wb_ids.add(wb_part)
+
+    for wb_str in reset_wb_ids:
+        wb_id_int = int(wb_str)
+        try:
+            s_reset = int(float(server_records.get(f"policy_wb_reset_at_{wb_str}", 0) or 0))
+        except (ValueError, TypeError):
+            s_reset = 0
+        try:
+            c_reset = int(float(client_rec.get(f"policy_wb_reset_at_{wb_str}", 0) or 0))
+        except (ValueError, TypeError):
+            c_reset = 0
+        try:
+            s_ans_at = int(float(server_records.get(f"policy_wb_ans_at_{wb_str}", 0) or 0))
+        except (ValueError, TypeError):
+            s_ans_at = 0
+        try:
+            c_ans_at = int(float(client_rec.get(f"policy_wb_ans_at_{wb_str}", 0) or 0))
+        except (ValueError, TypeError):
+            c_ans_at = 0
+
+        if c_reset > s_reset and s_ans_at <= c_reset:
+            cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (wb_id_int,))
+            qids = [r[0] for r in cursor.fetchall()]
+            reset_workbook_sqlite_data(cursor, wb_id_int)
+            purge_workbook_from_records_dict(server_records, wb_id_int, qids, c_reset)
+        elif s_reset > c_reset and c_ans_at <= s_reset:
+            cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (wb_id_int,))
+            qids = [r[0] for r in cursor.fetchall()]
+            purge_workbook_from_records_dict(client_rec, wb_id_int, qids, s_reset)
+
     # 智能合并算法：增量无损合并客户端本次上传的答题、错题、斩题与笔记
-    client_rec = req.client_records or {}
     for k, in_val in client_rec.items():
         if not k.startswith("policy_"):
             continue
         s_val = server_records.get(k)
 
-        if k.startswith("policy_ans_"):
+        if k.startswith("policy_wb_reset_at_") or k.startswith("policy_wb_ans_at_"):
+            try:
+                s_num = int(float(s_val or 0))
+            except (ValueError, TypeError):
+                s_num = 0
+            try:
+                in_num = int(float(in_val or 0))
+            except (ValueError, TypeError):
+                in_num = 0
+            server_records[k] = str(max(s_num, in_num))
+        elif k.startswith("policy_ans_"):
             if s_val is None:
                 server_records[k] = in_val
             else:

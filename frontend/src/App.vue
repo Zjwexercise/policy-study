@@ -210,6 +210,7 @@ onUnmounted(() => {
         :initial-redo="practiceInitialRedo"
         @switch-tab="currentTab = $event"
         @switch-workbook="selectWorkbook"
+        @refresh-workbooks="loadWorkbooks"
       />
 
       <WrongBookView 

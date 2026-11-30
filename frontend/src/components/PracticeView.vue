@@ -26,6 +26,7 @@ import {
 } from 'lucide-vue-next';
 import AnswerSheetModal from './AnswerSheetModal.vue';
 import NoteModal from './NoteModal.vue';
+import ConfirmModal from './ConfirmModal.vue';
 import { currentLang, isThai, t } from '../i18n';
 import { translateQuestion } from '../translateService';
 
@@ -48,7 +49,7 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['switch-tab', 'switch-workbook']);
+const emit = defineEmits(['switch-tab', 'switch-workbook', 'refresh-workbooks']);
 
 const questions = ref([]);
 const loading = ref(false);
@@ -56,6 +57,8 @@ const currentIndex = ref(0);
 const selectedOptions = ref([]); // For multiple choice
 const showAnswerSheet = ref(false);
 const showNoteModal = ref(false);
+const showResetModal = ref(false);
+const resettingWorkbook = ref(false);
 const hideKilled = ref(true); // 隐藏已斩熟题（熟题不再重复刷）
 const toastMsg = ref('');
 
@@ -658,7 +661,7 @@ const doSubmit = async (answer) => {
   try {
     const targetWbId = curQ.workbook_id || props.workbookId;
     localStorage.setItem(`policy_ans_${targetWbId}_${curQ.id}`, answer);
-    localStorage.setItem(`policy_ans_all_${curQ.id}`, answer);
+    localStorage.setItem(`policy_wb_ans_at_${targetWbId}`, String(Date.now()));
     localStorage.setItem(`policy_cor_${curQ.id}`, isCorrect ? '1' : '0');
     if (!isCorrect) {
       const curWrong = Number(localStorage.getItem(`policy_wrong_cnt_${targetWbId}_${curQ.id}`) || 0);
@@ -672,7 +675,9 @@ const doSubmit = async (answer) => {
   // 3. 后台异步提交与云端同步（网络慢或离线时绝不阻塞当前页面）
   try {
     const targetWbId = curQ.workbook_id || props.workbookId;
-    api.submitAnswer(targetWbId, curQ.id, answer).catch(err => {
+    api.submitAnswer(targetWbId, curQ.id, answer).then(() => {
+      emit('refresh-workbooks');
+    }).catch(err => {
       console.warn('后台同步失败（本地已保存）:', err);
     });
   } catch (err) {
@@ -696,26 +701,38 @@ const handleResetWrongPractice = () => {
   showToast('✨ 错题挑战演练已开启，请开始全新作答！');
 };
 
-// 重置当前试卷进度（二刷/全新重做本卷）
-const handleResetCurrentWorkbook = async () => {
+// 打开重刷本卷确认弹窗
+const handleResetCurrentWorkbook = () => {
+  if (!props.workbookId || props.workbookId === 'all' || props.workbookId === 'random') return;
+  showResetModal.value = true;
+};
+
+// 执行重置当前试卷进度（二刷/全新重做本卷）
+const confirmResetCurrentWorkbook = async () => {
   if (!props.workbookId || props.workbookId === 'all' || props.workbookId === 'random') return;
   const name = currentWorkbookName.value;
-  if (!confirm(`确定要重置【${name}】的全部做题记录吗？\n\n这套试卷的所有已选答案、对错状态与错题将被清空，并回到第 1 题，方便你开启全新一轮二刷！\n（注：考点笔记和收藏夹仍会安全保留）`)) {
-    return;
-  }
+  resettingWorkbook.value = true;
   try {
     loading.value = true;
     await api.resetWorkbook(props.workbookId);
     drillStates.value = {};
+    selectedOptions.value = [];
+    selectedStatus.value = 'all';
+    selectedCategory.value = '全部';
+    selectedType.value = '全部';
+    redoWrongMode.value = false;
     currentIndex.value = 0;
     try {
-      localStorage.setItem('policy_practice_idx_' + props.workbookId, '0');
+      localStorage.removeItem('policy_practice_idx_' + props.workbookId);
     } catch (e) {}
     await loadQuestions();
+    emit('refresh-workbooks');
+    showResetModal.value = false;
     showToast(`🎉【${name}】已成功重置！已回到第 1 题，开启全新二刷！`);
   } catch (err) {
-    alert('重置失败: ' + err.message);
+    showToast('重置失败: ' + err.message);
   } finally {
+    resettingWorkbook.value = false;
     loading.value = false;
   }
 };
@@ -1544,6 +1561,16 @@ onUnmounted(() => {
       :question="currentQuestion"
       @close="showNoteModal = false"
       @saved="currentQuestion.note_content = $event.content; currentQuestion.has_note = true;"
+    />
+
+    <ConfirmModal
+      :show="showResetModal"
+      :title="`重置【${currentWorkbookName}】`"
+      message="确定要清空这套试卷的所有已选答案、对错状态与错题记录，并回到第 1 题开启全新二刷吗？&#10;&#10;（注：您的考点笔记和收藏夹仍会安全保留）"
+      confirm-text="确定重新刷"
+      :loading="resettingWorkbook"
+      @close="showResetModal = false"
+      @confirm="confirmResetCurrentWorkbook"
     />
 
     <!-- Floating Toast Notification -->

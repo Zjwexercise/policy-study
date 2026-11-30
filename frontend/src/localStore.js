@@ -66,7 +66,73 @@ function normalizeLocalQuestion(q) {
 }
 
 
+// 共享工具：从记录字典中彻底清除指定试卷的答题/错题/重做记录，并写入重置时间戳墓碑
+export function purgeWorkbookKeysFromMap(recordMap, workbookId, qids = [], resetTimestamp = Date.now()) {
+  if (!recordMap || typeof recordMap !== 'object') return;
+  const wbStr = String(workbookId);
+  const qidSet = new Set((qids || []).map(String));
+
+  for (const k of Object.keys(recordMap)) {
+    if (
+      k.startsWith(`policy_ans_${wbStr}_`) ||
+      k.startsWith(`policy_wrong_cnt_${wbStr}_`) ||
+      k === `policy_practice_idx_${wbStr}` ||
+      k === `policy_wb_ans_at_${wbStr}`
+    ) {
+      delete recordMap[k];
+    } else if (k.startsWith('policy_ans_all_') && qidSet.has(k.slice('policy_ans_all_'.length))) {
+      delete recordMap[k];
+    } else if (k.startsWith('policy_cor_') && qidSet.has(k.slice('policy_cor_'.length))) {
+      delete recordMap[k];
+    } else if (k.startsWith('policy_wb_redo_') && qidSet.has(k.slice('policy_wb_redo_'.length))) {
+      delete recordMap[k];
+    } else if (k.startsWith('policy_wrong_master_') && qidSet.has(k.slice('policy_wrong_master_'.length))) {
+      delete recordMap[k];
+    }
+  }
+  recordMap[`policy_wb_reset_at_${wbStr}`] = String(resetTimestamp);
+}
+
 export const localStore = {
+  // 获取全题库 workbook_id -> Set<qid> 映射表
+  async getWorkbookQuestionMap() {
+    if (!cache.allQuestions) {
+      cache.allQuestions = await fetchStatic('all_questions.json');
+    }
+    const map = {};
+    for (const q of cache.allQuestions || []) {
+      const wbKey = String(q.workbook_id);
+      if (!map[wbKey]) map[wbKey] = new Set();
+      map[wbKey].add(String(q.id));
+    }
+    return map;
+  },
+
+  async getQuestionIdsForWorkbook(id) {
+    const idStr = String(id).toLowerCase();
+    try {
+      const map = await this.getWorkbookQuestionMap();
+      if (idStr === 'all' || idStr === 'random') {
+        const allIds = [];
+        Object.values(map).forEach(s => s.forEach(qid => allIds.push(qid)));
+        return allIds;
+      }
+      if (map[String(id)]) {
+        return Array.from(map[String(id)]);
+      }
+    } catch (e) {
+      // 降级尝试单册 JSON
+    }
+    try {
+      if (!cache.questionsByWb[id]) {
+        cache.questionsByWb[id] = await fetchStatic(`questions_${id}.json`);
+      }
+      return (cache.questionsByWb[id] || []).map(q => String(q.id));
+    } catch (e) {
+      return [];
+    }
+  },
+
   // 获取练习册列表
   async getWorkbooks() {
     if (!cache.workbooks) {
@@ -74,7 +140,8 @@ export const localStore = {
     }
 
     return cache.workbooks.map(wb => {
-      const total = wb.total_questions || 0;
+      const ansPrefix = `policy_ans_${wb.id}_`;
+      const wrongPrefix = `policy_wrong_cnt_${wb.id}_`;
       // 从 localStorage 统计该练习册的答题数和正确数
       let answered = 0;
       let correct = 0;
@@ -82,15 +149,15 @@ export const localStore = {
 
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key.startsWith(`policy_ans_${wb.id}_`)) {
+        if (!key) continue;
+        if (key.startsWith(ansPrefix)) {
           answered++;
-          const qid = key.split('_')[3];
+          const qid = key.slice(ansPrefix.length);
           if (localStorage.getItem(`policy_cor_${qid}`) === '1') {
             correct++;
           }
-        }
-        if (key.startsWith(`policy_wrong_cnt_${wb.id}_`)) {
-          const qid = key.split('_')[4];
+        } else if (key.startsWith(wrongPrefix)) {
+          const qid = key.slice(wrongPrefix.length);
           if (localStorage.getItem(`policy_wrong_master_${qid}`) !== '1') {
             wrong++;
           }
@@ -200,9 +267,10 @@ export const localStore = {
 
   // 提交答案
   async submitAnswer(workbookId, questionId, userAnswer) {
-    // 写入 localStorage（即时底稿）
+    // 写入 localStorage（即时底稿 + 本卷最后作答时间戳）
     try {
       localStorage.setItem(`policy_ans_${workbookId}_${questionId}`, userAnswer);
+      localStorage.setItem(`policy_wb_ans_at_${workbookId}`, String(Date.now()));
     } catch (e) {}
 
     // 寻找题目
@@ -352,46 +420,98 @@ export const localStore = {
   },
 
   // 重置单本练习进度（二刷/三刷深度重置）
-  async resetWorkbook(id) {
+  async resetWorkbook(id, resetTimestamp = Date.now()) {
     const idStr = String(id);
+    const isAll = idStr.toLowerCase() === 'all' || idStr.toLowerCase() === 'random';
     const keysToRemove = new Set();
+    const qidSet = new Set(await this.getQuestionIdsForWorkbook(id));
+
+    const ansPrefix = `policy_ans_${idStr}_`;
+    const wrongPrefix = `policy_wrong_cnt_${idStr}_`;
 
     // 1. 扫描 localStorage，收集所有属于本练习册的作答与错题键
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key) continue;
-      if (key.startsWith(`policy_ans_${idStr}_`) || key.startsWith(`policy_wrong_cnt_${idStr}_`)) {
-        keysToRemove.add(key);
-        const parts = key.split('_');
-        const qid = parts[3];
-        if (qid) {
-          keysToRemove.add(`policy_cor_${qid}`);
-          keysToRemove.add(`policy_wb_redo_${qid}`);
-          keysToRemove.add(`policy_wrong_master_${qid}`);
+      if (isAll) {
+        if (
+          key.startsWith('policy_ans_') ||
+          key.startsWith('policy_wrong_cnt_') ||
+          key.startsWith('policy_cor_') ||
+          key.startsWith('policy_wb_redo_') ||
+          key.startsWith('policy_wrong_master_') ||
+          key.startsWith('policy_practice_idx_') ||
+          key.startsWith('policy_wb_ans_at_')
+        ) {
+          keysToRemove.add(key);
+        }
+      } else {
+        if (key.startsWith(ansPrefix)) {
+          keysToRemove.add(key);
+          const qid = key.slice(ansPrefix.length);
+          if (qid) qidSet.add(qid);
+        } else if (key.startsWith(wrongPrefix)) {
+          keysToRemove.add(key);
+          const qid = key.slice(wrongPrefix.length);
+          if (qid) qidSet.add(qid);
         }
       }
     }
 
-    // 2. 移除当前练习册的题号记忆，确保重刷时必定从第 1 题开始
-    keysToRemove.add(`policy_practice_idx_${idStr}`);
+    // 2. 彻底清除该卷全部关联 qid 的历史作答/全局兼容缓存/正误/错题/重做状态
+    qidSet.forEach(qid => {
+      keysToRemove.add(`policy_ans_${idStr}_${qid}`);
+      keysToRemove.add(`policy_ans_all_${qid}`);
+      keysToRemove.add(`policy_cor_${qid}`);
+      keysToRemove.add(`policy_wb_redo_${qid}`);
+      keysToRemove.add(`policy_wrong_cnt_${idStr}_${qid}`);
+      keysToRemove.add(`policy_wrong_master_${qid}`);
+    });
 
-    // 3. 物理删除所有匹配的缓存键
+    // 3. 移除题号记忆与作答时间游标
+    keysToRemove.add(`policy_practice_idx_${idStr}`);
+    keysToRemove.add(`policy_wb_ans_at_${idStr}`);
+
+    // 4. 物理删除所有匹配的缓存键
     keysToRemove.forEach(k => {
       try {
         localStorage.removeItem(k);
       } catch (e) {}
     });
 
-    // 4. 清理内存缓存中的该卷题目状态
-    if (cache.questionsByWb && cache.questionsByWb[id]) {
-      cache.questionsByWb[id].forEach(q => {
-        q.user_answer = null;
-        q.is_correct = null;
-        q.wrong_count = 0;
-      });
-    }
+    // 5. 写入本卷重置时间戳墓碑（防止云同步与其它离线终端旧数据回流复活）
+    try {
+      if (isAll) {
+        const map = await this.getWorkbookQuestionMap();
+        Object.keys(map).forEach(wbKey => {
+          localStorage.setItem(`policy_wb_reset_at_${wbKey}`, String(resetTimestamp));
+        });
+      } else {
+        localStorage.setItem(`policy_wb_reset_at_${idStr}`, String(resetTimestamp));
+      }
+    } catch (e) {}
 
-    return { success: true, message: '练习进度已重置，已为你开启全新二刷！' };
+    // 6. 清理内存缓存中的该卷题目状态
+    const clearCachedList = (list) => {
+      if (!Array.isArray(list)) return;
+      list.forEach(q => {
+        if (isAll || String(q.workbook_id) === idStr || qidSet.has(String(q.id))) {
+          q.user_answer = null;
+          q.is_correct = null;
+          q.wrong_count = 0;
+          q.is_mastered = 0;
+        }
+      });
+    };
+    clearCachedList(cache.questionsByWb?.[id]);
+    clearCachedList(cache.allQuestions);
+
+    return {
+      success: true,
+      qids: Array.from(qidSet),
+      resetAt: resetTimestamp,
+      message: '练习进度已重置，已为你开启全新二刷！'
+    };
   },
 
   // 斩杀/撤销斩杀熟题
@@ -817,6 +937,10 @@ export const localStore = {
             localStorage.setItem(key, String(incomingVal));
             if (localVal !== '1' && incomingVal === '1') starsMerged++;
           }
+        } else if (key.startsWith('policy_wb_reset_at_') || key.startsWith('policy_wb_ans_at_')) {
+          const lNum = Number(localVal || 0);
+          const inNum = Number(incomingVal || 0);
+          localStorage.setItem(key, String(Math.max(lNum, inNum)));
         } else {
           if (localVal === null) {
             localStorage.setItem(key, String(incomingVal));

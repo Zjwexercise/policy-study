@@ -1,6 +1,7 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { api } from '../api';
+import ConfirmModal from './ConfirmModal.vue';
 import { 
   Upload, 
   FileUp, 
@@ -105,14 +106,38 @@ const submitUpload = async () => {
   }
 };
 
-const handleReset = async (wb) => {
-  if (!confirm(`确定要重置【${wb.name}】的刷题进度吗？\n\n这套试卷的所有已作答记录和错题将被清空，并回到第 1 题，方便您开启全新一轮“二刷”！\n（注：您的考点笔记和收藏夹会安全保留）`)) return;
+const resetTargetWb = ref(null);
+const resettingWb = ref(false);
+const toastMsg = ref('');
+
+const showToast = (msg) => {
+  toastMsg.value = msg;
+  setTimeout(() => {
+    if (toastMsg.value === msg) toastMsg.value = '';
+  }, 2600);
+};
+
+onMounted(() => {
+  emit('refresh-workbooks');
+});
+
+const handleReset = (wb) => {
+  resetTargetWb.value = wb;
+};
+
+const confirmResetWb = async () => {
+  const wb = resetTargetWb.value;
+  if (!wb) return;
+  resettingWb.value = true;
   try {
     await api.resetWorkbook(wb.id);
-    alert(`🎉【${wb.name}】已成功重置！\n已清空全部已答记录，题号已回到第 1 题，现在可以开启全新二刷！`);
     emit('refresh-workbooks');
+    resetTargetWb.value = null;
+    showToast(`🎉【${wb.name}】已成功重置！已回到第 1 题，可开始全新二刷！`);
   } catch (err) {
-    alert('重置失败: ' + err.message);
+    showToast('重置失败: ' + err.message);
+  } finally {
+    resettingWb.value = false;
   }
 };
 
@@ -367,7 +392,7 @@ const saveQuestionEdit = async (q) => {
           :key="wb.id"
           class="bg-white rounded-2xl p-5 border transition shadow-2xs hover:shadow-sm flex flex-col justify-between"
           :class="[
-            activeWorkbookId === wb.id ? 'border-rose-300 ring-2 ring-rose-500/10' : 'border-slate-200'
+            String(activeWorkbookId) === String(wb.id) ? 'border-rose-300 ring-2 ring-rose-500/10' : 'border-slate-200'
           ]"
         >
           <div>
@@ -378,7 +403,7 @@ const saveQuestionEdit = async (q) => {
                 <p class="text-xs text-slate-400 mt-0.5">创建于 {{ wb.created_at?.slice(0, 10) }}</p>
               </div>
               <span 
-                v-if="activeWorkbookId === wb.id"
+                v-if="String(activeWorkbookId) === String(wb.id)"
                 class="px-2 py-0.5 text-[11px] font-bold bg-rose-50 text-rose-600 rounded-md border border-rose-200 shrink-0"
               >
                 当前选择
@@ -498,6 +523,23 @@ const saveQuestionEdit = async (q) => {
           </div>
         </div>
       </div>
+    </div>
+
+    <ConfirmModal
+      :show="Boolean(resetTargetWb)"
+      :title="`重置【${resetTargetWb?.name || ''}】`"
+      message="确定要清空这套试卷的所有已作答记录与错题记录，并回到第 1 题开启全新“二刷”吗？&#10;&#10;（注：您的考点笔记和收藏夹会安全保留）"
+      confirm-text="确定重新刷"
+      :loading="resettingWb"
+      @close="resetTargetWb = null"
+      @confirm="confirmResetWb"
+    />
+
+    <div
+      v-if="toastMsg"
+      class="fixed top-18 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xl border border-slate-700/80 pointer-events-none"
+    >
+      {{ toastMsg }}
     </div>
   </div>
 </template>

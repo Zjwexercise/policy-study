@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { localStore } from './localStore';
+import { localStore, purgeWorkbookKeysFromMap } from './localStore';
 
 // 永久免费免开机公网云端数据库 (24小时全天候在线，手机4G/5G、自习室、电脑关机均可秒级直连)
 const CLOUD_BUCKET = 'GoHbGrRznWpJGpLFkLSwRZ';
@@ -239,6 +239,8 @@ function smartMergeRecords(targetRecords, incomingRecords) {
           merged[k] = `${cStr}\n\n[云端合并笔记]:\n${inStr}`;
         }
       }
+    } else if (k.startsWith('policy_wb_reset_at_') || k.startsWith('policy_wb_ans_at_')) {
+      merged[k] = String(Math.max(Number(curVal || 0), Number(inVal || 0)));
     } else {
       if (curVal === undefined) {
         merged[k] = inVal;
@@ -264,6 +266,37 @@ function smartMergeStats(targetStats, incomingStats) {
     }
   }
   return merged;
+}
+
+async function reconcileWorkbookResets(localRecords, remoteRecords) {
+  const wbIds = new Set();
+  for (const k of Object.keys(localRecords || {})) {
+    if (k.startsWith('policy_wb_reset_at_')) wbIds.add(k.slice('policy_wb_reset_at_'.length));
+  }
+  for (const k of Object.keys(remoteRecords || {})) {
+    if (k.startsWith('policy_wb_reset_at_')) wbIds.add(k.slice('policy_wb_reset_at_'.length));
+  }
+  if (wbIds.size === 0) return;
+
+  let wbMap = {};
+  try {
+    wbMap = await localStore.getWorkbookQuestionMap();
+  } catch (e) {}
+
+  for (const wbStr of wbIds) {
+    const lReset = Number(localRecords?.[`policy_wb_reset_at_${wbStr}`] || 0);
+    const rReset = Number(remoteRecords?.[`policy_wb_reset_at_${wbStr}`] || 0);
+    const lAnsAt = Number(localRecords?.[`policy_wb_ans_at_${wbStr}`] || 0);
+    const rAnsAt = Number(remoteRecords?.[`policy_wb_ans_at_${wbStr}`] || 0);
+    const qids = wbMap[wbStr] ? Array.from(wbMap[wbStr]) : [];
+
+    if (lReset > rReset && rAnsAt <= lReset) {
+      purgeWorkbookKeysFromMap(remoteRecords, wbStr, qids, lReset);
+    } else if (rReset > lReset && lAnsAt <= rReset) {
+      purgeWorkbookKeysFromMap(localRecords, wbStr, qids, rReset);
+      await localStore.resetWorkbook(wbStr, rReset);
+    }
+  }
 }
 
 let autoSyncTimer = null;
@@ -587,6 +620,7 @@ export const auth = {
             const serverRecs = sData.server_records || sData.merged_records;
             const serverStats = sData.server_stats || sData.merged_stats || {};
             if (serverRecs && Object.keys(serverRecs).length > 0) {
+              await reconcileWorkbookResets(localExport.records || {}, serverRecs);
               localStore.importData({
                 records: serverRecs,
                 stats: serverStats
@@ -610,9 +644,12 @@ export const auth = {
         if (res.ok) {
           cloudData = await res.json();
         }
+        if (!cloudData.records) cloudData.records = {};
 
         const currentLocal = localStore.exportData();
         const currentLogs = JSON.parse(localStorage.getItem('policy_study_logs') || '{}');
+
+        await reconcileWorkbookResets(currentLocal.records || {}, cloudData.records);
 
         const mergedRecords = smartMergeRecords(cloudData.records || {}, currentLocal.records || {});
         const mergedStats = smartMergeStats(cloudData.stats || {}, currentLogs || {});
@@ -650,6 +687,49 @@ export const auth = {
       syncStatus.value = 'error';
       syncError.value = e.message || '网络连接超时';
       throw e;
+    }
+  },
+
+  // 重刷重置后立即同步清除云端（KVDB）对应试卷旧记录，防止 3 秒后自动同步将其复活
+  async purgeWorkbookFromCloud(wbId, qids = [], resetAt = Date.now()) {
+    if (autoSyncTimer) {
+      clearTimeout(autoSyncTimer);
+      autoSyncTimer = null;
+    }
+    if (!currentUser.value) return;
+
+    syncStatus.value = 'syncing';
+    try {
+      const userKey = await getUserCloudKey(currentUser.value.username);
+      const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
+      const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3500) : undefined;
+      const res = await fetch(`${cloudUrl}?t=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-cache',
+        signal: timeoutSignal
+      });
+      if (res.ok) {
+        const cloudData = await res.json();
+        if (!cloudData.records) cloudData.records = {};
+        if (String(wbId) === 'all' || String(wbId) === 'random') {
+          const map = await localStore.getWorkbookQuestionMap();
+          for (const [k, s] of Object.entries(map)) {
+            purgeWorkbookKeysFromMap(cloudData.records, k, Array.from(s), resetAt);
+          }
+        } else {
+          purgeWorkbookKeysFromMap(cloudData.records, wbId, qids, resetAt);
+        }
+        cloudData.last_sync = new Date().toISOString();
+        await fetch(cloudUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cloudData),
+          signal: timeoutSignal
+        });
+      }
+      await this.syncNow();
+    } catch (e) {
+      console.warn('云端清除重置进度暂缓（本地已记录重置时间戳，联网后将自动对齐）:', e);
     }
   },
 

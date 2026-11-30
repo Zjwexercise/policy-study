@@ -147,7 +147,7 @@ export const api = {
   },
 
   async resetWorkbook(id) {
-    // 1. 无论在线或离线，首先彻底清空前端本地 localStorage 对应答卷与题号记忆
+    // 1. 无论在线或离线，首先彻底清空前端本地 localStorage 对应答卷（含全局兜底键）与题号记忆，并记录重置时间戳
     let localResult = null;
     try {
       localResult = await localStore.resetWorkbook(id);
@@ -155,9 +155,9 @@ export const api = {
       console.warn('本地重置记录异常:', e);
     }
 
-    // 2. 在线模式：向后端发送重置请求，物理清空 SQLite 数据库与 user_cloud_data
+    // 2. 在线模式：向后端发送重置请求，物理清空 SQLite 作答/错题并写入云端重置时间戳
     let serverResult = null;
-    if (!await detectMode()) {
+    if (String(id) !== 'all' && String(id) !== 'random' && !await detectMode()) {
       try {
         const res = await fetch(`${API_BASE}/workbooks/${id}/reset`, { method: 'POST' });
         if (res.ok) {
@@ -168,8 +168,16 @@ export const api = {
       }
     }
 
-    // 3. 触发即时云同步调度，确保手机端与电脑端多端同时清除
-    notifyUserAction();
+    // 3. 立即将本次重置同步清除到云端 KVDB 与服务端，绝不让 3 秒后的自动同步把旧记录复活回来
+    try {
+      await auth.purgeWorkbookFromCloud(
+        id,
+        localResult?.qids || [],
+        localResult?.resetAt || Date.now()
+      );
+    } catch (e) {
+      notifyUserAction();
+    }
 
     return serverResult || localResult || { success: true, message: '练习进度已重置' };
   },
@@ -426,23 +434,23 @@ export const api = {
 
   async resetWrongAnswers(workbookId) {
     let result;
-    if (await detectMode()) {
+    try {
       result = await localStore.resetWrongAnswers(workbookId);
-    } else {
+    } catch (e) {}
+    if (!await detectMode()) {
       try {
         const res = await fetch(`${API_BASE}/wrong-book/reset-answers`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ workbook_id: (workbookId && workbookId !== 'all') ? Number(workbookId) : null })
         });
-        if (!res.ok) throw new Error();
-        result = await res.json();
-      } catch {
-        result = await localStore.resetWrongAnswers(workbookId);
-      }
+        if (res.ok) {
+          result = await res.json();
+        }
+      } catch {}
     }
     notifyUserAction();
-    return result;
+    return result || { success: true };
   },
 
   async resetQuestionAnswer(workbookId, questionId) {
