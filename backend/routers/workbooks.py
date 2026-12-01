@@ -17,7 +17,7 @@ def list_workbooks(conn: sqlite3.Connection = Depends(get_db)):
     SELECT 
         w.id, w.name, w.filename, w.total_questions, w.description, w.created_at,
         COUNT(DISTINCT CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' THEN up.question_id END) as answered_count,
-        SUM(CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' AND up.is_correct = 1 THEN 1 ELSE 0 END) as correct_count,
+        COUNT(DISTINCT CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' AND up.is_correct = 1 THEN up.question_id END) as correct_count,
         COUNT(DISTINCT wb.question_id) as wrong_count
     FROM workbooks w
     LEFT JOIN user_progress up ON w.id = up.workbook_id
