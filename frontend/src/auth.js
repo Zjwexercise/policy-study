@@ -21,7 +21,7 @@ function readAuthStorage(key) {
 
 function isAuthPersisted() {
   try {
-    return localStorage.getItem(REMEMBER_KEY) === '1' && !!localStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(REMEMBER_KEY) === '1' && (!!localStorage.getItem(TOKEN_KEY) || !!localStorage.getItem(USER_KEY));
   } catch (e) {
     return false;
   }

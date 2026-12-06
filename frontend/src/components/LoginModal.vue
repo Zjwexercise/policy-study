@@ -45,6 +45,7 @@ const showChangePwd = ref(false);
 const oldPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
+const rememberMe = ref(true);
 
 const isPhone = computed(() => /^1[3-9]\d{9}$/.test((username.value || '').trim()));
 
@@ -92,11 +93,12 @@ const handleAuth = async () => {
         password.value, 
         nickname.value, 
         inviteCode.value,
-        isPhone.value ? username.value.trim() : ''
+        isPhone.value ? username.value.trim() : '',
+        rememberMe.value
       );
       successMsg.value = `注册成功！欢迎同学：${u.nickname || u.username}`;
     } else {
-      const u = await auth.login(username.value, password.value);
+      const u = await auth.login(username.value, password.value, rememberMe.value);
       successMsg.value = `登录成功！已自动无损同步云端刷题记录。`;
     }
 
@@ -468,6 +470,17 @@ const testServerConnection = async () => {
                 <Lock class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               </div>
             </div>
+
+            <label class="flex items-start gap-2 cursor-pointer select-none py-1">
+              <input
+                v-model="rememberMe"
+                type="checkbox"
+                class="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+              />
+              <span class="text-xs text-slate-600 leading-snug">
+                记住我的电脑（下次打开自动登录，他人设备默认游客模式）
+              </span>
+            </label>
 
             <button 
               type="submit" 
