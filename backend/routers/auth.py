@@ -12,8 +12,18 @@ from routers.workbooks import purge_workbook_from_records_dict, reset_workbook_s
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-# 内存级 IP 注册限流字典：ip -> [timestamp, ...]
+# 内存级 IP 限流字典：ip -> [timestamp, ...]
 _ip_register_records: Dict[str, List[datetime]] = {}
+_ip_login_failures: Dict[str, List[datetime]] = {}
+
+def get_client_ip(request: Request) -> str:
+    """获取真实客户端 IP（仅当直连来源为本机反向代理时信任 X-Real-IP）"""
+    host = request.client.host if request.client else "127.0.0.1"
+    if host in ("127.0.0.1", "::1", "localhost"):
+        forwarded = request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
+    return host
 
 def check_ip_rate_limit(client_ip: str, max_requests: int = 3, window_seconds: int = 60):
     """防脚本爆破与批量恶意注册：限制同 IP 在指定时间内最多注册次数"""
@@ -29,6 +39,27 @@ def check_ip_rate_limit(client_ip: str, max_requests: int = 3, window_seconds: i
         )
     timestamps.append(now)
     _ip_register_records[client_ip] = timestamps
+
+def check_ip_login_limit(client_ip: str, max_failures: int = 8, window_seconds: int = 300):
+    """防密码暴力破解：同一 IP 在窗口期内连续登录失败达到上限则暂时锁定"""
+    now = datetime.now()
+    cutoff = now - timedelta(seconds=window_seconds)
+    failures = [t for t in _ip_login_failures.get(client_ip, []) if t > cutoff]
+    if failures:
+        _ip_login_failures[client_ip] = failures
+    else:
+        _ip_login_failures.pop(client_ip, None)
+    if len(failures) >= max_failures:
+        raise HTTPException(
+            status_code=429,
+            detail="登录失败次数过多，为保障账号安全，请 5 分钟后再试。"
+        )
+
+def record_ip_login_failure(client_ip: str):
+    _ip_login_failures.setdefault(client_ip, []).append(datetime.now())
+
+def clear_ip_login_failures(client_ip: str):
+    _ip_login_failures.pop(client_ip, None)
 
 def hash_password(password: str, salt: str) -> str:
     """使用 PBKDF2-HMAC-SHA256 进行密码哈希，具备高强度防暴力破解"""
@@ -52,6 +83,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(..., description="登录账号（支持用户名或11位手机号）")
     password: str = Field(..., description="登录密码")
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str = Field(..., min_length=1, max_length=64, description="原登录密码")
+    new_password: str = Field(..., min_length=4, max_length=64, description="新登录密码")
 
 class SyncRequest(BaseModel):
     client_records: Dict[str, Any] = Field(default_factory=dict, description="客户端新增或更新的做题记录")
@@ -119,7 +154,7 @@ def register(
     conn: sqlite3.Connection = Depends(get_db)
 ):
     # 1. 检查 IP 注册频率（防脚本刷爆）
-    client_ip = request.client.host if request.client else "127.0.0.1"
+    client_ip = get_client_ip(request)
     check_ip_rate_limit(client_ip)
 
     cursor = conn.cursor()
@@ -202,7 +237,14 @@ def register(
     }
 
 @router.post("/login")
-def login(req: LoginRequest, conn: sqlite3.Connection = Depends(get_db)):
+def login(
+    req: LoginRequest,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    client_ip = get_client_ip(request)
+    check_ip_login_limit(client_ip)
+
     account = req.username.strip()
     cursor = conn.cursor()
     # 支持用户名或手机号双重免切换直接登录
@@ -213,13 +255,18 @@ def login(req: LoginRequest, conn: sqlite3.Connection = Depends(get_db)):
     """, (account, account))
     row = cursor.fetchone()
     if not row:
+        record_ip_login_failure(client_ip)
         raise HTTPException(status_code=400, detail="账号或密码不正确")
 
     if not verify_password(req.password, row["salt"], row["password_hash"]):
+        record_ip_login_failure(client_ip)
         raise HTTPException(status_code=400, detail="账号或密码不正确")
 
     if row["is_active"] == 0:
+        record_ip_login_failure(client_ip)
         raise HTTPException(status_code=403, detail="该账号已被管理员封禁，无法登录系统")
+
+    clear_ip_login_failures(client_ip)
 
     user_id = row["id"]
     # 更新最后登录时间
@@ -310,37 +357,37 @@ def sync_records(
         except Exception:
             server_stats = {}
 
-    # 智能补充：将 SQLite 数据库原生 user_progress, wrong_book, notes 表中的数据无缝合并进 server_records
-    # 防止多端通过不同途径作答时产生进度脱节
-    try:
-        cursor.execute("SELECT workbook_id, question_id, user_answer, is_correct, is_starred, is_killed FROM user_progress")
-        for wb_id, q_id, u_ans, is_cor, is_star, is_kill in cursor.fetchall():
-            ans_k = f"policy_ans_{wb_id}_{q_id}"
-            if ans_k not in server_records and u_ans:
-                server_records[ans_k] = u_ans
-            cor_k = f"policy_cor_{q_id}"
-            if cor_k not in server_records and is_cor is not None:
-                server_records[cor_k] = "1" if is_cor else "0"
-            if is_star and f"policy_star_{q_id}" not in server_records:
-                server_records[f"policy_star_{q_id}"] = "1"
-            if is_kill and f"policy_killed_{q_id}" not in server_records:
-                server_records[f"policy_killed_{q_id}"] = "1"
+    # 智能补充：仅管理员账号合并本地原生 user_progress/wrong_book/notes 表，严防普通注册用户读取或污染管理员作答进度
+    if current_user.get("role") == "admin":
+        try:
+            cursor.execute("SELECT workbook_id, question_id, user_answer, is_correct, is_starred, is_killed FROM user_progress")
+            for wb_id, q_id, u_ans, is_cor, is_star, is_kill in cursor.fetchall():
+                ans_k = f"policy_ans_{wb_id}_{q_id}"
+                if ans_k not in server_records and u_ans:
+                    server_records[ans_k] = u_ans
+                cor_k = f"policy_cor_{q_id}"
+                if cor_k not in server_records and is_cor is not None:
+                    server_records[cor_k] = "1" if is_cor else "0"
+                if is_star and f"policy_star_{q_id}" not in server_records:
+                    server_records[f"policy_star_{q_id}"] = "1"
+                if is_kill and f"policy_killed_{q_id}" not in server_records:
+                    server_records[f"policy_killed_{q_id}"] = "1"
 
-        cursor.execute("SELECT workbook_id, question_id, wrong_count, is_mastered FROM wrong_book")
-        for wb_id, q_id, w_cnt, is_mast in cursor.fetchall():
-            w_k = f"policy_wrong_cnt_{wb_id}_{q_id}"
-            if w_k not in server_records:
-                server_records[w_k] = str(w_cnt or 1)
-            if is_mast and f"policy_wrong_master_{q_id}" not in server_records:
-                server_records[f"policy_wrong_master_{q_id}"] = "1"
+            cursor.execute("SELECT workbook_id, question_id, wrong_count, is_mastered FROM wrong_book")
+            for wb_id, q_id, w_cnt, is_mast in cursor.fetchall():
+                w_k = f"policy_wrong_cnt_{wb_id}_{q_id}"
+                if w_k not in server_records:
+                    server_records[w_k] = str(w_cnt or 1)
+                if is_mast and f"policy_wrong_master_{q_id}" not in server_records:
+                    server_records[f"policy_wrong_master_{q_id}"] = "1"
 
-        cursor.execute("SELECT question_id, content FROM notes WHERE content IS NOT NULL AND content != ''")
-        for q_id, content in cursor.fetchall():
-            n_k = f"policy_note_{q_id}"
-            if n_k not in server_records and content:
-                server_records[n_k] = content
-    except Exception as e:
-        pass
+            cursor.execute("SELECT question_id, content FROM notes WHERE content IS NOT NULL AND content != ''")
+            for q_id, content in cursor.fetchall():
+                n_k = f"policy_note_{q_id}"
+                if n_k not in server_records and content:
+                    server_records[n_k] = content
+        except Exception:
+            pass
 
     # 清理并对齐各试卷的「二刷重置时间戳墓碑」，防止离线旧缓存覆盖重置操作
     client_rec = dict(req.client_records or {})
@@ -373,7 +420,8 @@ def sync_records(
         if c_reset > s_reset and s_ans_at <= c_reset:
             cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (wb_id_int,))
             qids = [r[0] for r in cursor.fetchall()]
-            reset_workbook_sqlite_data(cursor, wb_id_int)
+            if current_user.get("role") == "admin":
+                reset_workbook_sqlite_data(cursor, wb_id_int)
             purge_workbook_from_records_dict(server_records, wb_id_int, qids, c_reset)
         elif s_reset > c_reset and c_ans_at <= s_reset:
             cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (wb_id_int,))
@@ -483,59 +531,59 @@ def sync_records(
             updated_at = excluded.updated_at
     """, (user_id, json.dumps(server_records, ensure_ascii=False), json.dumps(server_stats, ensure_ascii=False), now_str))
 
-    # 双向核心回写：实时将合并后的最新做题记录写回原生 SQLite 表
-    # 彻底确保无论在哪个终端提交或同步，/api/workbooks 与 /api/wrong-book 以及答题卡均 100% 实时同步！
-    try:
-        for k, val in server_records.items():
-            if k.startswith("policy_ans_"):
-                parts = k.split("_")
-                if len(parts) >= 4 and parts[2].isdigit() and parts[3].isdigit():
-                    wb_id = int(parts[2])
-                    q_id = int(parts[3])
-                    cor_val = server_records.get(f"policy_cor_{q_id}")
-                    is_cor = 1 if cor_val == "1" else 0
-                    is_star = 1 if server_records.get(f"policy_star_{q_id}") == "1" else 0
-                    is_kill = 1 if server_records.get(f"policy_killed_{q_id}") == "1" else 0
-                    cursor.execute("""
-                        INSERT INTO user_progress (workbook_id, question_id, user_answer, is_correct, is_starred, is_killed, answered_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(workbook_id, question_id) DO UPDATE SET
-                            user_answer = excluded.user_answer,
-                            is_correct = excluded.is_correct,
-                            is_starred = excluded.is_starred,
-                            is_killed = excluded.is_killed,
-                            answered_at = excluded.answered_at
-                    """, (wb_id, q_id, str(val), is_cor, is_star, is_kill, now_str))
-            elif k.startswith("policy_wrong_cnt_"):
-                parts = k.split("_")
-                if len(parts) >= 5 and parts[3].isdigit() and parts[4].isdigit():
-                    wb_id = int(parts[3])
-                    q_id = int(parts[4])
-                    w_cnt = int(val or 1)
-                    is_mast = 1 if server_records.get(f"policy_wrong_master_{q_id}") == "1" else 0
-                    last_ans = server_records.get(f"policy_ans_{wb_id}_{q_id}", "")
-                    cursor.execute("""
-                        INSERT INTO wrong_book (workbook_id, question_id, wrong_count, last_wrong_answer, is_mastered, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(workbook_id, question_id) DO UPDATE SET
-                            wrong_count = max(wrong_book.wrong_count, excluded.wrong_count),
-                            last_wrong_answer = CASE WHEN excluded.last_wrong_answer != '' THEN excluded.last_wrong_answer ELSE wrong_book.last_wrong_answer END,
-                            is_mastered = excluded.is_mastered,
-                            updated_at = excluded.updated_at
-                    """, (wb_id, q_id, w_cnt, str(last_ans), is_mast, now_str))
-            elif k.startswith("policy_note_"):
-                parts = k.split("_")
-                if len(parts) >= 3 and parts[2].isdigit() and val:
-                    q_id = int(parts[2])
-                    cursor.execute("""
-                        INSERT INTO notes (question_id, content, updated_at)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(question_id) DO UPDATE SET
-                            content = excluded.content,
-                            updated_at = excluded.updated_at
-                    """, (q_id, str(val), now_str))
-    except Exception as e:
-        print(f"[Sync] 双向回写原生表异常（安全跳过）: {e}")
+    # 双向核心回写：仅管理员将合并后的进度写回原生 SQLite 表，避免其他用户覆盖公共原生表
+    if current_user.get("role") == "admin":
+        try:
+            for k, val in server_records.items():
+                if k.startswith("policy_ans_"):
+                    parts = k.split("_")
+                    if len(parts) >= 4 and parts[2].isdigit() and parts[3].isdigit():
+                        wb_id = int(parts[2])
+                        q_id = int(parts[3])
+                        cor_val = server_records.get(f"policy_cor_{q_id}")
+                        is_cor = 1 if cor_val == "1" else 0
+                        is_star = 1 if server_records.get(f"policy_star_{q_id}") == "1" else 0
+                        is_kill = 1 if server_records.get(f"policy_killed_{q_id}") == "1" else 0
+                        cursor.execute("""
+                            INSERT INTO user_progress (workbook_id, question_id, user_answer, is_correct, is_starred, is_killed, answered_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(workbook_id, question_id) DO UPDATE SET
+                                user_answer = excluded.user_answer,
+                                is_correct = excluded.is_correct,
+                                is_starred = excluded.is_starred,
+                                is_killed = excluded.is_killed,
+                                answered_at = excluded.answered_at
+                        """, (wb_id, q_id, str(val), is_cor, is_star, is_kill, now_str))
+                elif k.startswith("policy_wrong_cnt_"):
+                    parts = k.split("_")
+                    if len(parts) >= 5 and parts[3].isdigit() and parts[4].isdigit():
+                        wb_id = int(parts[3])
+                        q_id = int(parts[4])
+                        w_cnt = int(val or 1)
+                        is_mast = 1 if server_records.get(f"policy_wrong_master_{q_id}") == "1" else 0
+                        last_ans = server_records.get(f"policy_ans_{wb_id}_{q_id}", "")
+                        cursor.execute("""
+                            INSERT INTO wrong_book (workbook_id, question_id, wrong_count, last_wrong_answer, is_mastered, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(workbook_id, question_id) DO UPDATE SET
+                                wrong_count = max(wrong_book.wrong_count, excluded.wrong_count),
+                                last_wrong_answer = CASE WHEN excluded.last_wrong_answer != '' THEN excluded.last_wrong_answer ELSE wrong_book.last_wrong_answer END,
+                                is_mastered = excluded.is_mastered,
+                                updated_at = excluded.updated_at
+                        """, (wb_id, q_id, w_cnt, str(last_ans), is_mast, now_str))
+                elif k.startswith("policy_note_"):
+                    parts = k.split("_")
+                    if len(parts) >= 3 and parts[2].isdigit() and val:
+                        q_id = int(parts[2])
+                        cursor.execute("""
+                            INSERT INTO notes (question_id, content, updated_at)
+                            VALUES (?, ?, ?)
+                            ON CONFLICT(question_id) DO UPDATE SET
+                                content = excluded.content,
+                                updated_at = excluded.updated_at
+                        """, (q_id, str(val), now_str))
+        except Exception as e:
+            print(f"[Sync] 双向回写原生表异常（安全跳过）: {e}")
 
     conn.commit()
 
@@ -547,6 +595,43 @@ def sync_records(
         "server_records": server_records,
         "merged_stats": server_stats,
         "server_stats": server_stats
+    }
+
+@router.post("/change-password")
+def change_password(
+    req: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """修改当前用户登录密码，并立即吊销此前签发的全部旧 Token"""
+    user_id = current_user["id"]
+    cursor = conn.cursor()
+    cursor.execute("SELECT password_hash, salt FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="用户不存在")
+
+    if not verify_password(req.old_password, row["salt"], row["password_hash"]):
+        raise HTTPException(status_code=400, detail="原密码不正确")
+
+    new_salt = secrets.token_hex(16)
+    new_hash = hash_password(req.new_password, new_salt)
+    cursor.execute(
+        "UPDATE users SET password_hash = ?, salt = ? WHERE id = ?",
+        (new_hash, new_salt, user_id)
+    )
+    cursor.execute("DELETE FROM user_tokens WHERE user_id = ?", (user_id,))
+    new_token = secrets.token_urlsafe(32)
+    cursor.execute(
+        "INSERT INTO user_tokens (token, user_id) VALUES (?, ?)",
+        (new_token, user_id)
+    )
+    conn.commit()
+
+    return {
+        "success": True,
+        "message": "密码修改成功，旧设备登录凭据已全部失效",
+        "token": new_token
     }
 
 @router.post("/logout")

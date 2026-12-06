@@ -23,13 +23,6 @@ const getActiveUrl = () => {
   let base = serverUrl.value;
   if (activeTab.value === 'cloud') base = cloudUrl.value;
   else if (activeTab.value === 'lan') base = lanUrl.value || window.location.href;
-
-  const u = auth.currentUser.value;
-  const token = auth.authToken.value;
-  if (u && u.username) {
-    const sep = base.includes('?') ? '&' : '?';
-    return `${base}${sep}u=${encodeURIComponent(u.username)}&t=${encodeURIComponent(token)}&sync=1`;
-  }
   return base;
 };
 
@@ -179,7 +172,7 @@ onMounted(() => {
           />
           <div class="mt-2 text-center">
             <span class="inline-flex items-center gap-1 text-[11px] text-slate-600 bg-white border border-slate-200 px-2.5 py-0.5 rounded-full font-medium">
-              手机相机或浏览器扫一扫直接打开
+              手机扫码后输入个人账号密码登录同步
             </span>
           </div>
         </template>

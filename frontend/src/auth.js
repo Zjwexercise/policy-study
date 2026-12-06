@@ -5,68 +5,92 @@ import { localStore, purgeWorkbookKeysFromMap } from './localStore';
 const CLOUD_BUCKET = 'GoHbGrRznWpJGpLFkLSwRZ';
 const CLOUD_BASE_URL = `https://kvdb.io/${CLOUD_BUCKET}`;
 
-// 认证状态与云端同步响应式对象
+const TOKEN_KEY = 'policy_auth_token';
+const USER_KEY = 'policy_auth_user';
+const PWD_KEY = 'policy_auth_pwd';
+const SALT_KEY = 'policy_auth_salt';
+const REMEMBER_KEY = 'policy_auth_remember';
+
+function readAuthStorage(key) {
+  try {
+    return sessionStorage.getItem(key) || localStorage.getItem(key) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function isAuthPersisted() {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) === '1' && !!localStorage.getItem(TOKEN_KEY);
+  } catch (e) {
+    return false;
+  }
+}
+
+function writeAuthStorage(key, value, rememberMe = true) {
+  try {
+    if (rememberMe) {
+      sessionStorage.removeItem(key);
+      localStorage.setItem(key, value);
+    } else {
+      localStorage.removeItem(key);
+      sessionStorage.setItem(key, value);
+    }
+  } catch (e) {}
+}
+
+function clearAuthStorage() {
+  for (const key of [TOKEN_KEY, USER_KEY, PWD_KEY, SALT_KEY]) {
+    try { localStorage.removeItem(key); } catch (e) {}
+    try { sessionStorage.removeItem(key); } catch (e) {}
+  }
+  try { localStorage.removeItem(REMEMBER_KEY); } catch (e) {}
+}
+
+// 认证状态与云端同步响应式对象（未登录默认处于访客模式，绝不自动登录他人账号）
 const currentUser = ref(null);
-const authToken = ref(localStorage.getItem('policy_auth_token') || '');
+const authToken = ref(readAuthStorage(TOKEN_KEY));
 const customServerUrl = ref(localStorage.getItem('policy_custom_server_url') || '');
 const syncStatus = ref('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
 const lastSyncTime = ref(localStorage.getItem('policy_last_sync_time') || '');
 const syncError = ref('');
 
-const DEFAULT_USER = {
-  id: 2,
-  username: 'zjw2027',
-  nickname: '建威同学',
-  role: 'admin'
-};
-const DEFAULT_TOKEN = '8o9hhDgvPR5nda647aN_3eYEJGV5Kpio5dXQRrJv0vg';
-
-// 跨端手机扫码/专属直通链接一键免密认证与极速合流检测
+// 清理 URL 中残留的敏感认证查询参数，严禁通过 URL 参数免密登录
 if (typeof window !== 'undefined' && window.location && window.location.search) {
   try {
     const sp = new URLSearchParams(window.location.search);
-    const u = sp.get('u');
-    const t = sp.get('t');
-    if (u) {
-      const parsedUser = {
-        id: u === 'zjw2027' ? 2 : 1,
-        username: u,
-        nickname: u === 'zjw2027' ? '建威同学' : u,
-        role: 'admin'
-      };
-      currentUser.value = parsedUser;
-      if (t) {
-        authToken.value = t;
-        localStorage.setItem('policy_auth_token', t);
-      }
-      localStorage.setItem('policy_auth_user', JSON.stringify(parsedUser));
-      localStorage.removeItem('policy_explicit_logout');
-      try {
-        window.history.replaceState({}, '', window.location.pathname);
-      } catch (e) {}
+    if (sp.has('u') || sp.has('t')) {
+      sp.delete('u');
+      sp.delete('t');
+      const nextSearch = sp.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? '?' + nextSearch : ''}${window.location.hash || ''}`;
+      window.history.replaceState({}, '', cleanUrl);
     }
   } catch (e) {}
 }
 
-// 初始化已缓存的用户信息（本电脑默认保持建威同学登录）
+// 仅从合法持久/会话缓存恢复已认证用户，绝不硬编码提权或默认登录特定账号
 try {
-  const cachedUser = localStorage.getItem('policy_auth_user');
-  const explicitLogout = localStorage.getItem('policy_explicit_logout');
+  const cachedUser = readAuthStorage(USER_KEY);
   if (cachedUser) {
     const parsed = JSON.parse(cachedUser);
-    if (parsed.username === 'zjw_student' || parsed.username === 'zjw2027' || parsed.username === 'admin' || (parsed.nickname && parsed.nickname.includes('建威'))) {
-      parsed.role = 'admin';
+    const hasBackendToken = !!readAuthStorage(TOKEN_KEY);
+    const hasOfflineCred = !!readAuthStorage(PWD_KEY);
+    if (parsed && parsed.username && (hasBackendToken || hasOfflineCred)) {
+      currentUser.value = {
+        id: parsed.id,
+        username: parsed.username,
+        phone: parsed.phone || '',
+        nickname: parsed.nickname || parsed.username,
+        role: parsed.role || 'user'
+      };
+    } else {
+      clearAuthStorage();
     }
-    currentUser.value = parsed;
-  } else if (!explicitLogout) {
-    // 默认保持建威同学登录状态
-    currentUser.value = { ...DEFAULT_USER };
-    authToken.value = localStorage.getItem('policy_auth_token') || DEFAULT_TOKEN;
-    localStorage.setItem('policy_auth_user', JSON.stringify(DEFAULT_USER));
-    localStorage.setItem('policy_auth_token', authToken.value);
   }
 } catch (e) {
-  currentUser.value = { ...DEFAULT_USER };
+  clearAuthStorage();
+  currentUser.value = null;
 }
 
 // 全平台 100% 兼容的纯 JavaScript SHA-256 实现
@@ -309,6 +333,10 @@ export const auth = {
   lastSyncTime,
   syncError,
 
+  getEffectiveApiBase() {
+    return getBackendBaseUrl();
+  },
+
   // 设置云端独立服务器地址（选填，留空即默认使用当前服务器或内置云端）
   setCustomServerUrl(url) {
     const clean = (url || '').trim();
@@ -321,7 +349,7 @@ export const auth = {
   },
 
   // 注册新账号（支持11位手机号或普通账号，免开机、免Wi-Fi、手机电脑全网通用）
-  async register(username, password, nickname = '', inviteCode = '', phone = '') {
+  async register(username, password, nickname = '', inviteCode = '', phone = '', rememberMe = true) {
     const cleanUser = username.trim();
     const cleanPwd = password.trim();
     const cleanCode = (inviteCode || '').trim();
@@ -335,23 +363,17 @@ export const auth = {
     if (cleanPwd.length < 4) throw new Error('密码长度不能少于4位');
 
     syncError.value = '';
-    const userKey = await getUserCloudKey(cleanUser);
-    const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
-    const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const pwdHash = await sha256Hex(cleanPwd + ':' + salt);
 
     // 新账号注册：彻底清空前一个账号留在本机的题目缓存，绝不污染新账号（新账号 0 题起步）
     localStore.clearAllUserData(true);
     localStorage.removeItem('policy_study_logs');
 
-    // 1. 如果有后端服务器（如当前访问云服务器），优先向后端注册
-    let backendSuccess = false;
-    let registeredRole = 'user';
-    let serverToken = '';
+    // 1. 有后端服务器时仅向已鉴权后端注册，绝不泄露数据到公网 KVDB 或绕过邀请口令
     const backendBase = getBackendBaseUrl();
     if (backendBase) {
+      let bRes;
       try {
-        const bRes = await fetch(`${backendBase}/api/auth/register`, {
+        bRes = await fetch(`${backendBase}/api/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -362,46 +384,51 @@ export const auth = {
             invite_code: cleanCode
           })
         });
-        if (bRes.ok) {
-          const bData = await bRes.json();
-          if (bData.token) {
-            serverToken = bData.token;
-            authToken.value = bData.token;
-            localStorage.setItem('policy_auth_token', bData.token);
-            backendSuccess = true;
-            if (bData.user && bData.user.role) {
-              registeredRole = bData.user.role;
-            }
-          }
-        } else {
-          const errData = await bRes.json().catch(() => ({}));
-          if (errData.detail) {
-            throw new Error(errData.detail);
-          }
-        }
       } catch (e) {
-        if (e.message && (e.message.includes('已被注册') || e.message.includes('口令') || e.message.includes('暂停') || e.message.includes('频繁'))) {
-          throw e;
-        }
+        throw new Error('连接服务器失败，请检查网络连接后再试');
       }
+
+      const bData = await bRes.json().catch(() => ({}));
+      if (!bRes.ok) {
+        throw new Error(bData.detail || `注册失败 (HTTP ${bRes.status})`);
+      }
+      if (!bData.token || !bData.user) {
+        throw new Error('服务器返回登录凭据异常，请稍后再试');
+      }
+
+      const userData = {
+        id: bData.user.id,
+        username: bData.user.username,
+        phone: bData.user.phone || cleanPhone,
+        nickname: bData.user.nickname || cleanNick,
+        role: bData.user.role || 'user',
+        records: (bData.cloud_data && bData.cloud_data.records) || {},
+        stats: (bData.cloud_data && bData.cloud_data.stats) || {}
+      };
+      this.saveSession(userData, '', '', bData.token, rememberMe);
+      return currentUser.value;
     }
 
-    // 2. 检查 KVDB 公网云端是否已存在
+    // 2. 纯静态 GitHub Pages 无后端模式：检查并写入公网 KVDB
+    const userKey = await getUserCloudKey(cleanUser);
+    const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
+    const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const pwdHash = await sha256Hex(cleanPwd + ':' + salt);
+
     try {
       const checkRes = await fetch(cloudUrl, { method: 'GET', cache: 'no-cache' });
       if (checkRes.ok) {
         throw new Error('该账号已被注册，请直接登录或换一个用户名/手机号');
       }
     } catch (e) {
-      if (e.message.includes('已被注册')) throw e;
+      if (e.message && e.message.includes('已被注册')) throw e;
     }
 
-    // 3. 写入 KVDB (全天候免开机公网同步备份，新账号干净初始0题)
     const userData = {
       username: cleanUser,
       phone: cleanPhone,
       nickname: cleanNick,
-      role: registeredRole,
+      role: 'user',
       salt,
       pwdHash,
       created_at: new Date().toISOString(),
@@ -411,25 +438,26 @@ export const auth = {
     };
 
     try {
-      await fetch(cloudUrl, {
+      const putRes = await fetch(cloudUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(userData)
       });
-    } catch (e) {
-      console.warn('KVDB 云备份暂缓:', e);
-      if (!backendSuccess) {
-        throw new Error('连接云端失败，请检查网络连接');
+      if (!putRes.ok) {
+        throw new Error(`HTTP ${putRes.status}`);
       }
+    } catch (e) {
+      console.warn('KVDB 云备份失败:', e);
+      throw new Error('连接云端失败，请检查网络连接');
     }
 
-    // 4. 保存本地会话（绝不将 pwdHash 错误赋值给 authToken）
-    this.saveSession(userData, pwdHash, salt, serverToken);
+    // 保存纯静态模式会话（绝不将 pwdHash 赋值给 authToken）
+    this.saveSession(userData, pwdHash, salt, '', rememberMe);
     return currentUser.value;
   },
 
-  // 账号登录（支持11位手机号或用户名登录，免开机、免Wi-Fi、跨设备恢复）
-  async login(username, password) {
+  // 账号登录（支持11位手机号或用户名密码登录，跨设备恢复）
+  async login(username, password, rememberMe = true) {
     const cleanUser = username.trim();
     const cleanPwd = password.trim();
 
@@ -437,18 +465,16 @@ export const auth = {
     if (!cleanPwd) throw new Error('请输入密码');
 
     syncError.value = '';
-    const userKey = await getUserCloudKey(cleanUser);
-    const cloudUrl = `${CLOUD_BASE_URL}/${userKey}?t=${Date.now()}`;
 
-    let loggedIn = false;
     let userData = null;
     let serverToken = '';
 
-    // 1. 优先尝试本地/云服务器后端登录
+    // 1. 有后端服务器时严格经后端校验账号密码，密码错误绝不回退公网 KVDB
     const backendBase = getBackendBaseUrl();
     if (backendBase) {
+      let bRes;
       try {
-        const bRes = await fetch(`${backendBase}/api/auth/login`, {
+        bRes = await fetch(`${backendBase}/api/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -456,38 +482,32 @@ export const auth = {
             password: cleanPwd
           })
         });
-        if (bRes.ok) {
-          const bData = await bRes.json();
-          if (bData.token && bData.user) {
-            serverToken = bData.token;
-            authToken.value = bData.token;
-            localStorage.setItem('policy_auth_token', bData.token);
-            userData = {
-              id: bData.user.id,
-              username: bData.user.username,
-              phone: bData.user.phone || '',
-              nickname: bData.user.nickname || bData.user.username,
-              role: bData.user.role || 'user',
-              records: (bData.cloud_data && bData.cloud_data.records) || {},
-              stats: (bData.cloud_data && bData.cloud_data.stats) || {}
-            };
-            loggedIn = true;
-          }
-        } else {
-          const errData = await bRes.json().catch(() => ({}));
-          if (errData.detail) {
-            throw new Error(errData.detail);
-          }
-        }
       } catch (e) {
-        if (e.message) {
-          throw e;
-        }
+        throw new Error('连接服务器失败，请检查网络连接');
       }
-    }
 
-    // 2. 如果后端未登录成功（或纯静态页无后端），从公网 KVDB 获取验证
-    if (!loggedIn) {
+      const bData = await bRes.json().catch(() => ({}));
+      if (!bRes.ok) {
+        throw new Error(bData.detail || '手机号/账号或密码不正确');
+      }
+      if (!bData.token || !bData.user) {
+        throw new Error('服务器登录响应异常，请稍后再试');
+      }
+
+      serverToken = bData.token;
+      userData = {
+        id: bData.user.id,
+        username: bData.user.username,
+        phone: bData.user.phone || '',
+        nickname: bData.user.nickname || bData.user.username,
+        role: bData.user.role || 'user',
+        records: (bData.cloud_data && bData.cloud_data.records) || {},
+        stats: (bData.cloud_data && bData.cloud_data.stats) || {}
+      };
+    } else {
+      // 2. 纯静态 GitHub Pages 无后端模式：从公网 KVDB 校验加盐哈希
+      const userKey = await getUserCloudKey(cleanUser);
+      const cloudUrl = `${CLOUD_BASE_URL}/${userKey}?t=${Date.now()}`;
       const res = await fetch(cloudUrl, { method: 'GET', cache: 'no-cache' });
       if (res.status === 404) {
         throw new Error('账号不存在，请先切换到「注册新账号」进行创建');
@@ -501,7 +521,6 @@ export const auth = {
       if (calcHash !== userData.pwdHash) {
         throw new Error('手机号/账号或密码不正确，请重新输入');
       }
-      loggedIn = true;
     }
 
     // 3. 登录成功：先清空本设备前一个账号残留的答题缓存，再纯净恢复当前登录用户的云端记录
@@ -519,10 +538,10 @@ export const auth = {
       }
     }
 
-    // 4. 保存本地会话
-    this.saveSession(userData, userData.pwdHash || '', userData.salt || '', serverToken);
+    // 4. 保存本地会话（支持记住此电脑 vs 仅当前标签页会话）
+    this.saveSession(userData, userData.pwdHash || '', userData.salt || '', serverToken, rememberMe);
 
-    // 5. 双向对齐：静默把两端合并后的最全数据推回云端与服务器
+    // 5. 双向对齐：静默把合并后的最全数据与云端对齐
     try {
       await this.syncNow();
     } catch (e) {
@@ -531,8 +550,8 @@ export const auth = {
     return currentUser.value;
   },
 
-  saveSession(userData, pwdHash, salt, serverToken = '') {
-    localStorage.removeItem('policy_explicit_logout');
+  saveSession(userData, pwdHash, salt, serverToken = '', rememberMe = true) {
+    clearAuthStorage();
     currentUser.value = {
       id: userData.id,
       username: userData.username,
@@ -540,45 +559,78 @@ export const auth = {
       nickname: userData.nickname || userData.username,
       role: userData.role || 'user'
     };
+    try {
+      localStorage.setItem(REMEMBER_KEY, rememberMe ? '1' : '0');
+    } catch (e) {}
     if (serverToken) {
       authToken.value = serverToken;
-      localStorage.setItem('policy_auth_token', serverToken);
+      writeAuthStorage(TOKEN_KEY, serverToken, rememberMe);
+    } else {
+      authToken.value = '';
     }
     if (pwdHash) {
-      localStorage.setItem('policy_auth_pwd', pwdHash);
+      writeAuthStorage(PWD_KEY, pwdHash, rememberMe);
     }
     if (salt) {
-      localStorage.setItem('policy_auth_salt', salt);
+      writeAuthStorage(SALT_KEY, salt, rememberMe);
     }
-    localStorage.setItem('policy_auth_user', JSON.stringify(currentUser.value));
+    writeAuthStorage(USER_KEY, JSON.stringify(currentUser.value), rememberMe);
     syncStatus.value = 'synced';
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     lastSyncTime.value = timeStr;
     localStorage.setItem('policy_last_sync_time', timeStr);
   },
 
-  // 一键快捷以默认账号（建威同学）登录并同步
-  async loginAsDefault() {
-    localStorage.removeItem('policy_explicit_logout');
-    currentUser.value = { ...DEFAULT_USER };
-    authToken.value = DEFAULT_TOKEN;
-    localStorage.setItem('policy_auth_user', JSON.stringify(DEFAULT_USER));
-    localStorage.setItem('policy_auth_token', DEFAULT_TOKEN);
-    try {
-      await this.syncNow();
-    } catch (e) {
-      console.warn('默认登录同步完成');
+  // 修改当前登录账号密码（后端模式）
+  async changePassword(oldPassword, newPassword) {
+    const cleanOld = (oldPassword || '').trim();
+    const cleanNew = (newPassword || '').trim();
+    if (!cleanOld) throw new Error('请输入原密码');
+    if (cleanNew.length < 4) throw new Error('新密码长度不能少于4位');
+
+    const backendBase = getBackendBaseUrl();
+    if (!backendBase || !authToken.value) {
+      throw new Error('修改密码需要连接后台服务器并在已登录状态下操作');
     }
-    return DEFAULT_USER;
+
+    const res = await fetch(`${backendBase}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authToken.value}`
+      },
+      body: JSON.stringify({
+        old_password: cleanOld,
+        new_password: cleanNew
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || '修改密码失败，请检查原密码');
+    }
+    if (data.token) {
+      authToken.value = data.token;
+      writeAuthStorage(TOKEN_KEY, data.token, isAuthPersisted());
+    }
+    return data;
   },
 
-  // 退出登录
+  // 退出登录（吊销后端 Token 并清空本机全部会话及答题缓存）
   async logout() {
-    localStorage.setItem('policy_explicit_logout', '1');
+    const tokenToRevoke = authToken.value;
+    const backendBase = getBackendBaseUrl();
+    if (backendBase && tokenToRevoke) {
+      try {
+        await fetch(`${backendBase}/api/auth/logout`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${tokenToRevoke}` }
+        });
+      } catch (e) {}
+    }
+
     currentUser.value = null;
     authToken.value = '';
-    localStorage.removeItem('policy_auth_user');
-    localStorage.removeItem('policy_auth_token');
+    clearAuthStorage();
     syncStatus.value = 'idle';
     syncError.value = '';
     // 彻底清空本设备所有答题记录与会话，严防下一次登录或注册受到串号污染
@@ -586,7 +638,7 @@ export const auth = {
     localStorage.removeItem('policy_study_logs');
   },
 
-  // 立即执行一次公网云端双向静默同步
+  // 立即执行一次云端双向同步（后端鉴权优先，静态站模式才使用 KVDB）
   async syncNow() {
     if (!currentUser.value) return;
 
@@ -594,49 +646,54 @@ export const auth = {
     syncError.value = '';
 
     try {
-      const userKey = await getUserCloudKey(currentUser.value.username);
-      const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
-
       const localExport = localStore.exportData();
       const localLogs = JSON.parse(localStorage.getItem('policy_study_logs') || '{}');
 
-      // 1. 如果有后端 Token，同步到后端服务器 SQLite
       const backendBase = getBackendBaseUrl();
-      if (backendBase && authToken.value) {
-        try {
-          const sRes = await fetch(`${backendBase}/api/auth/sync`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${authToken.value}`
-            },
-            body: JSON.stringify({
-              client_records: localExport.records || {},
-              client_stats: localLogs || {}
-            })
-          });
-          if (sRes.ok) {
-            const sData = await sRes.json();
-            const serverRecs = sData.server_records || sData.merged_records;
-            const serverStats = sData.server_stats || sData.merged_stats || {};
-            if (serverRecs && Object.keys(serverRecs).length > 0) {
-              await reconcileWorkbookResets(localExport.records || {}, serverRecs);
-              localStore.importData({
-                records: serverRecs,
-                stats: serverStats
-              }, 'merge');
-            }
-          }
-        } catch (e) {
-          console.warn('服务器后端同步暂缓:', e);
+      if (backendBase) {
+        if (!authToken.value) {
+          await this.logout();
+          throw new Error('登录凭据无效，请重新输入账号密码登录');
         }
-      }
 
-      // 2. 同时双向同步到 KVDB (确保 GitHub Pages / 手机数据无缝互通)
-      try {
+        const sRes = await fetch(`${backendBase}/api/auth/sync`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken.value}`
+          },
+          body: JSON.stringify({
+            client_records: localExport.records || {},
+            client_stats: localLogs || {}
+          })
+        });
+
+        if (sRes.status === 401 || sRes.status === 403) {
+          await this.logout();
+          throw new Error('登录凭据已失效或账号受限，请重新登录');
+        }
+        if (!sRes.ok) {
+          const errData = await sRes.json().catch(() => ({}));
+          throw new Error(errData.detail || `服务器同步失败 (HTTP ${sRes.status})`);
+        }
+
+        const sData = await sRes.json();
+        const serverRecs = sData.server_records || sData.merged_records;
+        const serverStats = sData.server_stats || sData.merged_stats || {};
+        if (serverRecs && Object.keys(serverRecs).length > 0) {
+          await reconcileWorkbookResets(localExport.records || {}, serverRecs);
+          localStore.importData({
+            records: serverRecs,
+            stats: serverStats
+          }, 'merge');
+        }
+      } else {
+        // 仅在纯静态页面无后端时使用 KVDB 同步
+        const userKey = await getUserCloudKey(currentUser.value.username);
+        const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
         const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3500) : undefined;
-        const res = await fetch(`${cloudUrl}?t=${Date.now()}`, { 
-          method: 'GET', 
+        const res = await fetch(`${cloudUrl}?t=${Date.now()}`, {
+          method: 'GET',
           cache: 'no-cache',
           signal: timeoutSignal
         });
@@ -671,8 +728,6 @@ export const auth = {
           records: mergedRecords,
           stats: mergedStats
         }, 'merge');
-      } catch (e) {
-        console.warn('KVDB 同步暂缓 (离线或网络延迟):', e);
       }
 
       syncStatus.value = 'synced';
@@ -690,7 +745,7 @@ export const auth = {
     }
   },
 
-  // 重刷重置后立即同步清除云端（KVDB）对应试卷旧记录，防止 3 秒后自动同步将其复活
+  // 重刷重置后立即同步清除云端对应试卷旧记录，防止 3 秒后自动同步将其复活
   async purgeWorkbookFromCloud(wbId, qids = [], resetAt = Date.now()) {
     if (autoSyncTimer) {
       clearTimeout(autoSyncTimer);
@@ -700,32 +755,35 @@ export const auth = {
 
     syncStatus.value = 'syncing';
     try {
-      const userKey = await getUserCloudKey(currentUser.value.username);
-      const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
-      const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3500) : undefined;
-      const res = await fetch(`${cloudUrl}?t=${Date.now()}`, {
-        method: 'GET',
-        cache: 'no-cache',
-        signal: timeoutSignal
-      });
-      if (res.ok) {
-        const cloudData = await res.json();
-        if (!cloudData.records) cloudData.records = {};
-        if (String(wbId) === 'all' || String(wbId) === 'random') {
-          const map = await localStore.getWorkbookQuestionMap();
-          for (const [k, s] of Object.entries(map)) {
-            purgeWorkbookKeysFromMap(cloudData.records, k, Array.from(s), resetAt);
-          }
-        } else {
-          purgeWorkbookKeysFromMap(cloudData.records, wbId, qids, resetAt);
-        }
-        cloudData.last_sync = new Date().toISOString();
-        await fetch(cloudUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cloudData),
+      const backendBase = getBackendBaseUrl();
+      if (!backendBase) {
+        const userKey = await getUserCloudKey(currentUser.value.username);
+        const cloudUrl = `${CLOUD_BASE_URL}/${userKey}`;
+        const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3500) : undefined;
+        const res = await fetch(`${cloudUrl}?t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-cache',
           signal: timeoutSignal
         });
+        if (res.ok) {
+          const cloudData = await res.json();
+          if (!cloudData.records) cloudData.records = {};
+          if (String(wbId) === 'all' || String(wbId) === 'random') {
+            const map = await localStore.getWorkbookQuestionMap();
+            for (const [k, s] of Object.entries(map)) {
+              purgeWorkbookKeysFromMap(cloudData.records, k, Array.from(s), resetAt);
+            }
+          } else {
+            purgeWorkbookKeysFromMap(cloudData.records, wbId, qids, resetAt);
+          }
+          cloudData.last_sync = new Date().toISOString();
+          await fetch(cloudUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cloudData),
+            signal: timeoutSignal
+          });
+        }
       }
       await this.syncNow();
     } catch (e) {
@@ -750,34 +808,38 @@ export const auth = {
     }, delay);
   },
 
-  // 页面加载时自动静默与云端同步并刷新角色权限
+  // 页面加载时向后端校验 Token 真实性与最新角色权限，401/403 立即清空本地无效会话
   async initAuth() {
-    if (authToken.value) {
-      const backendBase = getBackendBaseUrl();
-      if (backendBase) {
-        try {
-          const meRes = await fetch(`${backendBase}/api/auth/me`, {
-            headers: { 'Authorization': `Bearer ${authToken.value}` }
-          });
-          if (meRes.ok) {
-            const meData = await meRes.json();
-            if (meData.user) {
-              currentUser.value = {
-                id: meData.user.id,
-                username: meData.user.username,
-                nickname: meData.user.nickname || meData.user.username,
-                role: meData.user.role || 'user'
-              };
-              localStorage.setItem('policy_auth_user', JSON.stringify(currentUser.value));
-            }
-          } else if (meRes.status === 401 || meRes.status === 403) {
-            if (meRes.status === 403) {
-              await this.logout();
-            }
-          }
-        } catch (e) {
-          console.warn('后端连通性检查跳过:', e);
+    const backendBase = getBackendBaseUrl();
+    if (backendBase) {
+      if (!authToken.value) {
+        if (currentUser.value) {
+          await this.logout();
         }
+        return;
+      }
+      try {
+        const meRes = await fetch(`${backendBase}/api/auth/me`, {
+          headers: { 'Authorization': `Bearer ${authToken.value}` }
+        });
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          if (meData.user) {
+            currentUser.value = {
+              id: meData.user.id,
+              username: meData.user.username,
+              phone: meData.user.phone || '',
+              nickname: meData.user.nickname || meData.user.username,
+              role: meData.user.role || 'user'
+            };
+            writeAuthStorage(USER_KEY, JSON.stringify(currentUser.value), isAuthPersisted());
+          }
+        } else if (meRes.status === 401 || meRes.status === 403) {
+          await this.logout();
+          return;
+        }
+      } catch (e) {
+        console.warn('后端连通性检查跳过:', e);
       }
     }
 

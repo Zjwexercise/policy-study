@@ -41,6 +41,10 @@ const showServerConfig = ref(false);
 const serverUrlInput = ref(auth.customServerUrl.value || '');
 const serverTesting = ref(false);
 const serverTestResult = ref(null); // { success: boolean, msg: string }
+const showChangePwd = ref(false);
+const oldPassword = ref('');
+const newPassword = ref('');
+const confirmPassword = ref('');
 
 const isPhone = computed(() => /^1[3-9]\d{9}$/.test((username.value || '').trim()));
 
@@ -51,6 +55,10 @@ watch(() => props.show, (newVal) => {
     successMsg.value = '';
     serverTestResult.value = null;
     serverUrlInput.value = auth.customServerUrl.value || '';
+    showChangePwd.value = false;
+    oldPassword.value = '';
+    newPassword.value = '';
+    confirmPassword.value = '';
   }
 });
 
@@ -60,12 +68,7 @@ const lastSyncTime = computed(() => auth.lastSyncTime.value);
 
 const isAdmin = computed(() => {
   const u = currentUser.value;
-  if (!u) return false;
-  return u.role === 'admin' || 
-         u.username === 'zjw_student' || 
-         u.username === 'zjw2027' || 
-         u.username === 'admin' || 
-         (u.nickname && u.nickname.includes('建威'));
+  return Boolean(u && u.role === 'admin');
 });
 
 const handleAuth = async () => {
@@ -126,6 +129,36 @@ const handleLogout = async () => {
   if (confirm('确认退出当前账号吗？（退出登录后，本地已刷题目记录仍会保留，重新登录即可再次云同步）')) {
     await auth.logout();
     successMsg.value = '已退出登录，当前为访客模式';
+  }
+};
+
+const handleChangePassword = async () => {
+  errorMsg.value = '';
+  successMsg.value = '';
+  if (!oldPassword.value.trim()) {
+    errorMsg.value = '请输入当前密码';
+    return;
+  }
+  if (newPassword.value.trim().length < 4) {
+    errorMsg.value = '新密码长度不能少于4位';
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    errorMsg.value = '两次输入的新密码不一致';
+    return;
+  }
+  loading.value = true;
+  try {
+    await auth.changePassword(oldPassword.value, newPassword.value);
+    oldPassword.value = '';
+    newPassword.value = '';
+    confirmPassword.value = '';
+    showChangePwd.value = false;
+    successMsg.value = '登录密码已修改，旧设备凭据已自动失效！';
+  } catch (err) {
+    errorMsg.value = err.message || '修改密码失败，请检查原密码';
+  } finally {
+    loading.value = false;
   }
 };
 
@@ -290,6 +323,49 @@ const testServerConnection = async () => {
               </button>
             </div>
           </div>
+
+          <!-- 账号密码安全修改（后端模式） -->
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <button
+              type="button"
+              @click="showChangePwd = !showChangePwd; errorMsg = ''; successMsg = '';"
+              class="w-full px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center justify-between transition cursor-pointer"
+            >
+              <span class="flex items-center gap-1.5">
+                <Key class="w-3.5 h-3.5 text-rose-500" />
+                <span>修改登录密码</span>
+              </span>
+              <ChevronUp v-if="showChangePwd" class="w-4 h-4 text-slate-400" />
+              <ChevronDown v-else class="w-4 h-4 text-slate-400" />
+            </button>
+            <form v-if="showChangePwd" @submit.prevent="handleChangePassword" class="p-3.5 space-y-2.5 bg-white border-t border-slate-100">
+              <input
+                v-model="oldPassword"
+                type="password"
+                placeholder="当前登录密码"
+                class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+              />
+              <input
+                v-model="newPassword"
+                type="password"
+                placeholder="设置新密码（不少于4位）"
+                class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+              />
+              <input
+                v-model="confirmPassword"
+                type="password"
+                placeholder="再次确认新密码"
+                class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+              />
+              <button
+                type="submit"
+                :disabled="loading"
+                class="w-full py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition cursor-pointer disabled:opacity-50"
+              >
+                确认修改密码（同步下线其他旧设备）
+              </button>
+            </form>
+          </div>
         </div>
 
         <!-- 状态B：未登录，显示登录/注册表单 -->
@@ -354,7 +430,7 @@ const testServerConnection = async () => {
                 <input 
                   v-model="nickname"
                   type="text"
-                  placeholder="例如: 建威同学"
+                  placeholder="例如: 2027考研人"
                   class="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                 />
                 <UserPlus class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />

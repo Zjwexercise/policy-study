@@ -655,7 +655,7 @@ export const api = {
   },
 
   async getAdminStats() {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/stats`, {
       headers: {
         'Accept': 'application/json',
@@ -670,7 +670,7 @@ export const api = {
   },
 
   async getAdminUsers() {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/users`, {
       headers: {
         'Accept': 'application/json',
@@ -685,7 +685,7 @@ export const api = {
   },
 
   async syncKvdbUsers() {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/users/sync-kvdb`, {
       method: 'POST',
       headers: {
@@ -697,7 +697,7 @@ export const api = {
   },
 
   async updateUserStatus(userId, isActive) {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/users/${userId}/status`, {
       method: 'POST',
       headers: {
@@ -714,7 +714,7 @@ export const api = {
   },
 
   async deleteUser(userId) {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/users/${userId}`, {
       method: 'DELETE',
       headers: {
@@ -729,7 +729,7 @@ export const api = {
   },
 
   async getAdminSettings() {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/settings`, {
       headers: {
         'Authorization': `Bearer ${token}`
@@ -743,7 +743,7 @@ export const api = {
   },
 
   async updateAdminSettings(settings) {
-    const token = localStorage.getItem('policy_auth_token') || '';
+    const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/settings`, {
       method: 'POST',
       headers: {
