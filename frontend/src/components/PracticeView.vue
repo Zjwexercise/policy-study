@@ -29,6 +29,13 @@ import NoteModal from './NoteModal.vue';
 import ConfirmModal from './ConfirmModal.vue';
 import { currentLang, isThai, t } from '../i18n';
 import { translateQuestion } from '../translateService';
+import {
+  isXiao4Workbook,
+  isXiao8Workbook,
+  is1000Workbook as checkIs1000Workbook,
+  isZhentiWorkbook,
+  isTaojuanWorkbook
+} from '../workbookUtils';
 
 const props = defineProps({
   workbookId: {
@@ -201,20 +208,24 @@ const totalQuestionsAll = computed(() => {
   return props.workbooks.reduce((sum, w) => sum + (w.total_questions || 0), 0);
 });
 
+const xiao4Workbooks = computed(() => {
+  return props.workbooks.filter(isXiao4Workbook);
+});
+
 const xiao8Workbooks = computed(() => {
-  return props.workbooks.filter(w => w.name && (w.name.includes('肖8') || w.name.includes('肖秀荣')));
+  return props.workbooks.filter(isXiao8Workbook);
 });
 
 const ti1000Workbooks = computed(() => {
-  return props.workbooks.filter(w => w.name && !w.name.includes('肖8') && !w.name.includes('肖秀荣') && (w.name.includes('1000题') || (w.id >= 34 && w.id <= 39)));
+  return props.workbooks.filter(checkIs1000Workbook);
 });
 
 const zhentiWorkbooks = computed(() => {
-  return props.workbooks.filter(w => w.name && !w.name.includes('肖8') && !w.name.includes('肖秀荣') && !w.name.includes('1000题') && (w.name.includes('真题') || (w.id >= 27 && w.id <= 33)));
+  return props.workbooks.filter(isZhentiWorkbook);
 });
 
 const taojuanWorkbooks = computed(() => {
-  return props.workbooks.filter(w => !w.name || (!w.name.includes('肖8') && !w.name.includes('肖秀荣') && !w.name.includes('真题') && !w.name.includes('1000题') && !(w.id >= 27 && w.id <= 39)));
+  return props.workbooks.filter(isTaojuanWorkbook);
 });
 
 const handleWorkbookSelectChange = (val) => {
@@ -880,6 +891,11 @@ onUnmounted(() => {
               <option value="random" class="font-bold text-indigo-600">
                 🎲 跨题库·盲盒随机抽题 ({{ totalQuestionsAll }}题无序)
               </option>
+              <optgroup v-if="xiao4Workbooks.length > 0" label="── 🚨 2027 肖秀荣终极预测4套卷 (肖4) ──">
+                <option v-for="wb in xiao4Workbooks" :key="wb.id" :value="String(wb.id)">
+                  {{ wb.name }}
+                </option>
+              </optgroup>
               <optgroup v-if="xiao8Workbooks.length > 0" label="── 🔥 2027 肖秀荣冲刺8套卷 (肖8) ──">
                 <option v-for="wb in xiao8Workbooks" :key="wb.id" :value="String(wb.id)">
                   {{ wb.name }}

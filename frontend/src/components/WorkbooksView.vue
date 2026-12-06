@@ -2,6 +2,13 @@
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../api';
 import ConfirmModal from './ConfirmModal.vue';
+import {
+  isXiao4Workbook,
+  isXiao8Workbook,
+  is1000Workbook,
+  isZhentiWorkbook,
+  isTaojuanWorkbook
+} from '../workbookUtils';
 import { 
   Upload, 
   FileUp, 
@@ -50,14 +57,16 @@ const editingQuestion = ref(null);
 const activeTab = ref('all');
 
 const filteredWorkbooks = computed(() => {
-  if (activeTab.value === 'xiao8') {
-    return props.workbooks.filter(w => w.name && (w.name.includes('肖8') || w.name.includes('肖秀荣')));
+  if (activeTab.value === 'xiao4') {
+    return props.workbooks.filter(isXiao4Workbook);
+  } else if (activeTab.value === 'xiao8') {
+    return props.workbooks.filter(isXiao8Workbook);
   } else if (activeTab.value === '1000') {
-    return props.workbooks.filter(w => w.name && !w.name.includes('肖8') && !w.name.includes('肖秀荣') && (w.name.includes('1000题') || (w.id >= 34 && w.id <= 39)));
+    return props.workbooks.filter(is1000Workbook);
   } else if (activeTab.value === 'zhenti') {
-    return props.workbooks.filter(w => w.name && !w.name.includes('肖8') && !w.name.includes('肖秀荣') && !w.name.includes('1000题') && (w.name.includes('真题') || (w.id >= 27 && w.id <= 33)));
+    return props.workbooks.filter(isZhentiWorkbook);
   } else if (activeTab.value === 'taojuan') {
-    return props.workbooks.filter(w => !w.name || (!w.name.includes('肖8') && !w.name.includes('肖秀荣') && !w.name.includes('真题') && !w.name.includes('1000题') && !(w.id >= 27 && w.id <= 39)));
+    return props.workbooks.filter(isTaojuanWorkbook);
   }
   return props.workbooks;
 });
@@ -342,13 +351,24 @@ const saveQuestionEdit = async (q) => {
         </button>
 
         <button
+          @click="activeTab = 'xiao4'"
+          class="px-3.5 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
+          :class="activeTab === 'xiao4' ? 'bg-orange-600 text-white shadow-2xs' : 'bg-white text-slate-600 hover:bg-orange-50 hover:text-orange-600 border border-slate-200'"
+        >
+          <span>🚨 肖秀荣4套卷</span>
+          <span class="px-1.5 py-0.2 text-[10px] rounded-full" :class="activeTab === 'xiao4' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
+            {{ workbooks.filter(isXiao4Workbook).length }}
+          </span>
+        </button>
+
+        <button
           @click="activeTab = 'xiao8'"
           class="px-3.5 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
           :class="activeTab === 'xiao8' ? 'bg-red-600 text-white shadow-2xs' : 'bg-white text-slate-600 hover:bg-red-50 hover:text-red-600 border border-slate-200'"
         >
           <span>🔥 肖秀荣8套卷</span>
           <span class="px-1.5 py-0.2 text-[10px] rounded-full" :class="activeTab === 'xiao8' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
-            {{ workbooks.filter(w => w.name && (w.name.includes('肖8') || w.name.includes('肖秀荣'))).length }}
+            {{ workbooks.filter(isXiao8Workbook).length }}
           </span>
         </button>
 
@@ -359,7 +379,7 @@ const saveQuestionEdit = async (q) => {
         >
           <span>🎯 2027精雕细刻1000题</span>
           <span class="px-1.5 py-0.2 text-[10px] rounded-full" :class="activeTab === '1000' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
-            {{ workbooks.filter(w => w.name && (w.name.includes('1000题') || (w.id >= 34 && w.id <= 39))).length }}
+            {{ workbooks.filter(is1000Workbook).length }}
           </span>
         </button>
 
@@ -370,7 +390,7 @@ const saveQuestionEdit = async (q) => {
         >
           <span>🏛️ 历年真题</span>
           <span class="px-1.5 py-0.2 text-[10px] rounded-full" :class="activeTab === 'zhenti' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
-            {{ workbooks.filter(w => w.name && !w.name.includes('1000题') && (w.name.includes('真题') || (w.id >= 27 && w.id <= 33))).length }}
+            {{ workbooks.filter(isZhentiWorkbook).length }}
           </span>
         </button>
 
@@ -381,7 +401,7 @@ const saveQuestionEdit = async (q) => {
         >
           <span>📚 冲刺10套卷</span>
           <span class="px-1.5 py-0.2 text-[10px] rounded-full" :class="activeTab === 'taojuan' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
-            {{ workbooks.filter(w => !w.name || (!w.name.includes('真题') && !w.name.includes('1000题') && !(w.id >= 27 && w.id <= 39))).length }}
+            {{ workbooks.filter(isTaojuanWorkbook).length }}
           </span>
         </button>
       </div>

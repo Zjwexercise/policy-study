@@ -31,6 +31,7 @@ import {
 import { isDark, toggleTheme } from '../theme';
 import { auth } from '../auth';
 import { api } from '../api';
+import { isXiao4Workbook, isXiao8Workbook } from '../workbookUtils';
 
 const props = defineProps({
   workbooks: {
@@ -140,13 +141,23 @@ const totalCount = computed(() => {
   return props.workbooks.reduce((sum, w) => sum + (w.total_questions || 0), 0) || 3081;
 });
 
+const xiao4Count = computed(() => {
+  const wb = props.workbooks.find(w => isXiao4Workbook(w) && w.total_questions >= 100);
+  return wb ? wb.total_questions : 132;
+});
+
+const xiao4MasterId = computed(() => {
+  const wb = props.workbooks.find(w => isXiao4Workbook(w) && w.total_questions >= 100);
+  return wb ? wb.id : 59;
+});
+
 const xiao8Count = computed(() => {
-  const wb = props.workbooks.find(w => w.name && (w.name.includes('肖8') || w.name.includes('肖秀荣')) && w.total_questions > 200);
+  const wb = props.workbooks.find(w => isXiao8Workbook(w) && w.total_questions > 200);
   return wb ? wb.total_questions : 264;
 });
 
 const xiao8MasterId = computed(() => {
-  const wb = props.workbooks.find(w => w.name && (w.name.includes('肖8') || w.name.includes('肖秀荣')) && w.total_questions > 200);
+  const wb = props.workbooks.find(w => isXiao8Workbook(w) && w.total_questions > 200);
   return wb ? wb.id : 49;
 });
 
@@ -201,11 +212,13 @@ const handleDirectLogin = async () => {
         username.value,
         password.value,
         nickname.value,
-        inviteCode.value
+        inviteCode.value,
+        '',
+        rememberDevice.value
       );
       authSuccess.value = `注册成功！欢迎同学：${u.nickname || u.username}`;
     } else {
-      await auth.login(username.value, password.value);
+      await auth.login(username.value, password.value, rememberDevice.value);
       authSuccess.value = '登录成功！已自动无缝合流云端答题记录。';
     }
     isSwitchingAccount.value = false;
@@ -214,22 +227,6 @@ const handleDirectLogin = async () => {
     loadStats();
   } catch (err) {
     authError.value = err.message || '登录失败，请检查账号密码';
-  } finally {
-    authLoading.value = false;
-  }
-};
-
-// 一键以默认账号（建威同学）登录
-const handleLoginAsDefault = async () => {
-  authLoading.value = true;
-  authError.value = '';
-  try {
-    await auth.loginAsDefault();
-    isSwitchingAccount.value = false;
-    authSuccess.value = '已恢复以 [建威同学] 默认登录状态！';
-    loadStats();
-  } catch (err) {
-    authError.value = '默认登录异常，请稍后重试';
   } finally {
     authLoading.value = false;
   }
@@ -337,11 +334,15 @@ const handleLogout = async () => {
 
           <!-- 副标题 -->
           <p class="text-sm sm:text-base md:text-lg text-slate-600 dark:text-slate-300 font-medium mb-6 leading-relaxed">
-            全方位整合《肖秀荣8套卷》、《1000题》全5大科目、2019-2025历年全国统考真题及冲刺模拟客观题。单册精练、全库大综合、智能斩题与双向云合流，助你政治客观题稳拿 40+！
+            全方位整合《肖秀荣4套卷》《肖秀荣8套卷》、《1000题》全5大科目、2019-2025历年全国统考真题及冲刺模拟客观题。单册精练、全库大综合、智能斩题与双向云合流，助你政治客观题稳拿 40+！
           </p>
 
           <!-- 核心指标标签组 -->
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5 mb-6">
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5 mb-6">
+            <div class="p-2.5 sm:p-3 rounded-2xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-900/60 shadow-2xs text-center">
+              <div class="text-base sm:text-lg font-black text-orange-600 dark:text-orange-400">{{ xiao4Count }}</div>
+              <div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400">🚨 肖秀荣4套卷</div>
+            </div>
             <div class="p-2.5 sm:p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs text-center">
               <div class="text-base sm:text-lg font-black text-red-600 dark:text-red-400">{{ xiao8Count }}</div>
               <div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400">🔥 肖秀荣8套卷</div>
@@ -358,7 +359,7 @@ const handleLogout = async () => {
               <div class="text-base sm:text-lg font-black text-amber-600 dark:text-amber-400">{{ taojuanCount }}</div>
               <div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400">📝 冲刺10套卷</div>
             </div>
-            <div class="p-2.5 sm:p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs text-center col-span-2 sm:col-span-1">
+            <div class="p-2.5 sm:p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs text-center">
               <div class="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">{{ totalCount }}</div>
               <div class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400">🌟 全库总题</div>
             </div>
@@ -369,8 +370,30 @@ const handleLogout = async () => {
             💬 “志之所趋，无远弗届，穷山距海，不能限也。今日在掌上宝写下的每一个选项，都是考场上势如破竹的底气。”
           </div>
 
-          <!-- 四大精选题库快速直达卡片 -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <!-- 精选题库快速直达卡片 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <!-- 肖秀荣4套卷终极押题专区 -->
+            <div 
+              @click="handleStart(xiao4MasterId)"
+              class="group p-4 rounded-2xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-900/70 hover:border-orange-500 dark:hover:border-orange-500 shadow-2xs hover:shadow-md transition cursor-pointer flex flex-col justify-between"
+            >
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-2xl">🚨</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-50 dark:bg-orange-950 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-900">
+                  {{ xiao4Count }}题
+                </span>
+              </div>
+              <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 group-hover:text-orange-600 dark:group-hover:text-orange-400 transition mb-1">
+                肖秀荣 4 套卷
+              </h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2 leading-relaxed">
+                考前终极4套卷选择题全收录，精准押题冲刺必备！
+              </p>
+              <div class="text-[11px] font-bold text-orange-600 dark:text-orange-400 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span>直达肖4押题</span>
+                <ArrowRight class="w-3 h-3 group-hover:translate-x-1 transition" />
+              </div>
+            </div>
             <!-- 肖秀荣8套卷专区 -->
             <div 
               @click="handleStart(xiao8MasterId)"
@@ -476,7 +499,7 @@ const handleLogout = async () => {
             <div class="absolute -left-12 -bottom-12 w-48 h-48 bg-amber-500/10 dark:bg-amber-500/15 rounded-full blur-2xl pointer-events-none"></div>
 
             <!-- ==================================================== -->
-            <!-- 状态 A：默认已登录状态（当前电脑默认登录建威同学） -->
+            <!-- 状态 A：已通过密码验证的登录状态 -->
             <!-- ==================================================== -->
             <div v-if="currentUser && !isSwitchingAccount" class="relative z-10 flex flex-col">
               
@@ -488,12 +511,22 @@ const handleLogout = async () => {
                     <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                   </span>
                   <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                    本电脑已默认登录
+                    已登录云端账号
                   </span>
                 </div>
-                <div class="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-900/60 text-[10px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                <div
+                  v-if="currentUser.role === 'admin'"
+                  class="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-900/60 text-[10px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1"
+                >
                   <ShieldCheck class="w-3 h-3 text-amber-600 dark:text-amber-400" />
                   <span>核心考生 · 管理权限</span>
+                </div>
+                <div
+                  v-else
+                  class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1"
+                >
+                  <User class="w-3 h-3 text-slate-500" />
+                  <span>考生账号</span>
                 </div>
               </div>
 
@@ -501,18 +534,18 @@ const handleLogout = async () => {
               <div class="flex items-center gap-3.5 mb-5 p-3.5 rounded-2xl bg-linear-to-r from-rose-50/80 to-amber-50/80 dark:from-slate-800/80 dark:to-slate-800/40 border border-rose-100 dark:border-slate-700">
                 <div class="relative">
                   <div class="w-12 h-12 rounded-2xl bg-linear-to-tr from-rose-600 to-amber-500 flex items-center justify-center text-white text-xl font-black shadow-md">
-                    {{ (currentUser.nickname || currentUser.username || '建').slice(0, 1) }}
+                    {{ (currentUser.nickname || currentUser.username || '考').slice(0, 1) }}
                   </div>
-                  <span class="absolute -top-1.5 -right-1.5 text-xs">👑</span>
+                  <span v-if="currentUser.role === 'admin'" class="absolute -top-1.5 -right-1.5 text-xs">👑</span>
                 </div>
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-1.5">
                     <h3 class="text-base font-extrabold text-slate-900 dark:text-white truncate">
-                      {{ currentUser.nickname || '建威同学' }}
+                      {{ currentUser.nickname || currentUser.username }}
                     </h3>
                   </div>
                   <div class="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    账号: @{{ currentUser.username }} · 考研专属认证
+                    账号: @{{ currentUser.username }} · 云同步已就绪
                   </div>
                 </div>
               </div>
@@ -549,14 +582,14 @@ const handleLogout = async () => {
                 <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 text-center">
                   <div class="text-xs text-slate-500 dark:text-slate-400 font-medium mb-0.5">累计刷题</div>
                   <div class="text-lg font-black text-rose-600 dark:text-rose-400">
-                    {{ statsData.answered_count > 0 ? statsData.answered_count : '1324+' }}
+                    {{ statsData.answered_count }}
                     <span class="text-xs font-normal text-slate-400">题</span>
                   </div>
                 </div>
                 <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 text-center">
                   <div class="text-xs text-slate-500 dark:text-slate-400 font-medium mb-0.5">答题正确率</div>
                   <div class="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                    {{ statsData.accuracy > 0 ? statsData.accuracy + '%' : '86.5%' }}
+                    {{ statsData.answered_count > 0 ? statsData.accuracy + '%' : '0%' }}
                   </div>
                 </div>
                 <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 text-center">
@@ -710,7 +743,7 @@ const handleLogout = async () => {
                   <input
                     v-model="nickname"
                     type="text"
-                    placeholder="如：建威同学、考研必胜"
+                    placeholder="如：2027考研冲刺"
                     class="w-full py-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition"
                   />
                 </div>
@@ -725,7 +758,7 @@ const handleLogout = async () => {
                   />
                 </div>
 
-                <!-- 记住默认登录状态 -->
+                <!-- 记住登录状态选项 -->
                 <div class="flex items-center justify-between text-xs pt-1">
                   <label class="flex items-center gap-2 text-slate-600 dark:text-slate-400 cursor-pointer select-none">
                     <input
@@ -733,9 +766,9 @@ const handleLogout = async () => {
                       type="checkbox"
                       class="rounded text-rose-600 focus:ring-rose-500"
                     />
-                    <span>记住此电脑并保持默认登录</span>
+                    <span>记住此电脑登录状态（公共设备勿选）</span>
                   </label>
-                  <span class="text-[11px] text-slate-400">数据加密云存储</span>
+                  <span class="text-[11px] text-slate-400">密码鉴权保护</span>
                 </div>
               </div>
 
@@ -749,14 +782,14 @@ const handleLogout = async () => {
                 <span v-else>{{ authMode === 'register' ? '立即创建考生账号' : '立即登录' }}</span>
               </button>
 
-              <!-- 核心快捷键：一键以 [建威同学] 默认登录 -->
-              <div class="p-3 rounded-2xl bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200/60 dark:border-rose-900/40 mb-3 text-center">
+              <!-- 访客模式入口：无需登录即可使用本地题库 -->
+              <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 mb-3 text-center">
                 <button
-                  @click="handleLoginAsDefault"
-                  class="w-full text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 transition cursor-pointer flex items-center justify-center gap-1.5 py-1"
+                  @click="handleStart(null)"
+                  class="w-full text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer flex items-center justify-center gap-1.5 py-1"
                 >
-                  <Zap class="w-3.5 h-3.5 text-amber-500 fill-current" />
-                  <span>快捷以本机专属 [建威同学] 默认登录</span>
+                  <Play class="w-3.5 h-3.5 text-rose-500" />
+                  <span>先以访客模式直接刷题（不登录账号）</span>
                 </button>
               </div>
 
