@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from typing import Optional
 from pydantic import BaseModel
 from database import get_db
+from routers.auth import get_optional_user_from_header, is_admin_user
 
 router = APIRouter(prefix="/api/wrong-book", tags=["wrong-book"])
 
@@ -18,8 +19,11 @@ def list_wrong_questions(
     workbook_id: Optional[int] = None,
     category: Optional[str] = None,
     include_mastered: bool = False,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
     conn: sqlite3.Connection = Depends(get_db)
 ):
+    if not is_admin_user(current_user):
+        return []
     cursor = conn.cursor()
     query = """
     SELECT 
@@ -101,16 +105,29 @@ def list_wrong_questions(
     return results
 
 @router.delete("/{question_id}")
-def remove_wrong_question(question_id: int, conn: sqlite3.Connection = Depends(get_db)):
+def remove_wrong_question(
+    question_id: int,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
     """彻底将题目从错题本中移除"""
+    if not is_admin_user(current_user):
+        return {"success": True, "message": "已从错题本中移除"}
     cursor = conn.cursor()
     cursor.execute("DELETE FROM wrong_book WHERE question_id = ?", (question_id,))
     conn.commit()
     return {"success": True, "message": "已从错题本中移除"}
 
 @router.post("/{question_id}/master")
-def toggle_master_status(question_id: int, payload: MasterWrongModel, conn: sqlite3.Connection = Depends(get_db)):
+def toggle_master_status(
+    question_id: int,
+    payload: MasterWrongModel,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
     """标记为已掌握（移出错题本）或重新纳入错题本"""
+    if not is_admin_user(current_user):
+        return {"success": True, "is_mastered": payload.is_mastered}
     cursor = conn.cursor()
     cursor.execute("""
     UPDATE wrong_book 
@@ -132,7 +149,13 @@ def reset_single_wrong_answer(question_id: int, conn: sqlite3.Connection = Depen
     return {"success": True, "message": "该题错题本自测状态已重置，原试卷做题记录安全完好！"}
 
 @router.delete("/clear")
-def clear_wrong_book(workbook_id: Optional[int] = None, conn: sqlite3.Connection = Depends(get_db)):
+def clear_wrong_book(
+    workbook_id: Optional[int] = None,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    if not is_admin_user(current_user):
+        return {"success": True, "message": "错题记录已清空"}
     cursor = conn.cursor()
     if workbook_id:
         cursor.execute("DELETE FROM wrong_book WHERE workbook_id = ?", (workbook_id,))

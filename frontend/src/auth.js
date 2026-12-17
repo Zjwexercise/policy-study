@@ -1,3 +1,4 @@
+import { mergeStudyLogs } from './dailyStats.js';
 import { ref } from 'vue';
 import { localStore, purgeWorkbookKeysFromMap } from './localStore';
 
@@ -275,21 +276,7 @@ function smartMergeRecords(targetRecords, incomingRecords) {
 }
 
 function smartMergeStats(targetStats, incomingStats) {
-  const merged = { ...targetStats };
-  for (const [dateKey, inStat] of Object.entries(incomingStats || {})) {
-    if (!merged[dateKey]) {
-      merged[dateKey] = inStat;
-    } else {
-      const curSec = merged[dateKey].duration_seconds || 0;
-      const inSec = inStat.duration_seconds || 0;
-      merged[dateKey].duration_seconds = Math.max(curSec, inSec);
-
-      const curCnt = merged[dateKey].question_count || 0;
-      const inCnt = inStat.question_count || 0;
-      merged[dateKey].question_count = Math.max(curCnt, inCnt);
-    }
-  }
-  return merged;
+  return mergeStudyLogs(targetStats, incomingStats);
 }
 
 async function reconcileWorkbookResets(localRecords, remoteRecords) {

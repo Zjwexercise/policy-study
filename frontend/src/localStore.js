@@ -1,3 +1,4 @@
+import { studyDate, recordDailyAnswer, readDailyAnswers, mergeStudyLogs, buildDailyHistory, preserveLegacyDailyCounts } from './dailyStats.js';
 /**
  * localStore.js - 离线/静态优先模式本地存储引擎 (GitHub Pages 0 元终极运行核心)
  * 具备完整的题目加载、答题判定、答题记录、错题本、考点笔记和学习统计功能。
@@ -13,7 +14,7 @@ const cache = {
 // 辅助：从 ./data 获取静态 JSON
 async function fetchStatic(path) {
   // 适配 Vite base './' 路径
-  const base = import.meta.env.BASE_URL || './';
+  const base = import.meta.env?.BASE_URL || './';
   const cleanBase = base.endsWith('/') ? base : base + '/';
   // 增加时间戳与 no-cache，确保用户在手机/电脑刷新后立即获取校准后的最新题目
   const url = `${cleanBase}data/${path}?v=${Date.now()}`;
@@ -290,6 +291,7 @@ export const localStore = {
 
       try {
         localStorage.setItem(`policy_cor_${questionId}`, isCorrect ? '1' : '0');
+        recordDailyAnswer(localStorage, targetQ, isCorrect);
         if (String(targetQ.id) !== String(questionId)) {
           localStorage.setItem(`policy_ans_${workbookId}_${targetQ.id}`, userAnswer);
           localStorage.setItem(`policy_cor_${targetQ.id}`, isCorrect ? '1' : '0');
@@ -579,9 +581,10 @@ export const localStore = {
 
   // 记录学习时长
   reportStudyTime(seconds) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = studyDate();
     const stored = JSON.parse(localStorage.getItem('policy_study_logs') || '{}');
-    stored[today] = (stored[today] || 0) + seconds;
+    const duration=(Number(stored[today]?.duration_seconds ?? stored[today]) || 0)+seconds;
+    stored[today]=stored[today] && typeof stored[today]==='object'?{...stored[today],duration_seconds:duration}:duration;
     localStorage.setItem('policy_study_logs', JSON.stringify(stored));
     return { success: true, date: today, seconds };
   },
@@ -629,51 +632,15 @@ export const localStore = {
       };
     });
 
-    const studyLogs = JSON.parse(localStorage.getItem('policy_study_logs') || '{}');
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const rawStudyLogs = JSON.parse(localStorage.getItem('policy_study_logs') || '{}');
+    const studyLogs = Object.fromEntries(Object.entries(rawStudyLogs).map(([day, value]) => [day, Number(value?.duration_seconds ?? value) || 0]));
+    const todayStr = studyDate();
     let totalStudySec = 0;
     Object.values(studyLogs).forEach(s => totalStudySec += s);
     const todayStudySec = studyLogs[todayStr] || 0;
 
-    // 生成近30天趋势
-    const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-    const dailyTrends = [];
-    const now = new Date();
-
-    for (let i = 29; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const dStr = d.toISOString().slice(0, 10);
-      const displayDate = dStr.slice(5);
-      const dayName = weekdayNames[d.getDay()];
-      const sSec = studyLogs[dStr] || 0;
-
-      // 统计当天的做题数（从 localStorage 记录中抓取当天 answered_at）
-      let dayAnswered = 0;
-      let dayCorrect = 0;
-      let dayWrong = 0;
-
-      all.forEach(q => {
-        if (q.answered_at && q.answered_at.startsWith(dStr)) {
-          dayAnswered++;
-          if (q.is_correct === 1) dayCorrect++;
-          else dayWrong++;
-        }
-      });
-
-      const dayAcc = dayAnswered > 0 ? Math.round((dayCorrect / dayAnswered) * 100) : 0;
-      dailyTrends.push({
-        date: dStr,
-        display_date: displayDate,
-        day_name: dayName,
-        answered: dayAnswered,
-        correct: dayCorrect,
-        wrong: dayWrong,
-        accuracy: dayAcc,
-        study_seconds: sSec,
-        study_minutes: Math.round(sSec / 60 * 10) / 10
-      });
-    }
+    preserveLegacyDailyCounts(localStorage, rawStudyLogs);
+    const dailyTrends=buildDailyHistory(localStorage, rawStudyLogs, {hasLegacyProgress:answered>0});
 
     const overview = {
       total_questions: total,
@@ -809,6 +776,11 @@ export const localStore = {
   importData(input, mode = 'merge') {
     const data = this.parseSyncInput(input);
     const records = data.records || {};
+    // 云同步的 stats 是按日期记录的时长；普通导出中的汇总字段不参与。
+    const logs = mergeStudyLogs(JSON.parse(localStorage.getItem('policy_study_logs') || '{}'), Object.fromEntries(Object.entries(data.stats || {}).filter(([day])=>/^\d{4}-\d{2}-\d{2}$/.test(day))));
+    preserveLegacyDailyCounts(localStorage, logs);
+    if (mode !== 'overwrite') localStorage.setItem('policy_study_logs', JSON.stringify(logs));
+
     const keys = Object.keys(records);
 
     if (keys.length === 0) {
@@ -873,7 +845,13 @@ export const localStore = {
         if (!key.startsWith('policy_')) continue;
         const localVal = localStorage.getItem(key);
 
-        if (key.startsWith('policy_ans_')) {
+        if (key === 'policy_study_logs') {
+          try {
+            const existing=mergeStudyLogs(JSON.parse(localVal || '{}'),JSON.parse(incomingVal || '{}'));
+            preserveLegacyDailyCounts(localStorage, existing);
+            localStorage.setItem(key,JSON.stringify(existing));
+          } catch (e) {}
+        } else if (key.startsWith('policy_ans_')) {
           if (localVal === null) {
             // 本地未做该题，采纳导入答案
             localStorage.setItem(key, String(incomingVal));

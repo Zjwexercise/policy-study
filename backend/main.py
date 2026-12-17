@@ -1,6 +1,8 @@
 import os
+import time
+from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -17,6 +19,9 @@ from routers.system import router as system_router
 from routers.auth import router as auth_router
 from routers.admin import router as admin_router
 from routers.translate import router as translate_router
+from routers.traffic import router as traffic_router, client_ip, log_request
+from routers.study_library import router as study_library_router
+from starlette.concurrency import run_in_threadpool
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -42,7 +47,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def request_statistics(request: Request, call_next):
+    started = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        await run_in_threadpool(log_request, client_ip(request), request.method, request.url.path, status,
+                                (time.perf_counter() - started) * 1000)
+
 # 注册 API 路由
+app.include_router(traffic_router)
+app.include_router(study_library_router)
 app.include_router(workbooks_router)
 app.include_router(questions_router)
 app.include_router(practice_router)
@@ -65,14 +84,16 @@ if os.path.exists(FRONTEND_DIST):
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        target = os.path.join(FRONTEND_DIST, full_path)
+        target = (Path(FRONTEND_DIST) / full_path).resolve()
+        if not target.is_relative_to(Path(FRONTEND_DIST).resolve()):
+            raise HTTPException(status_code=404, detail="Not found")
         no_cache_headers = {
             "Cache-Control": "no-cache, no-store, must-revalidate",
             "Pragma": "no-cache",
             "Expires": "0"
         }
         if os.path.exists(target) and os.path.isfile(target):
-            if target.endswith('.html'):
+            if target.suffix == '.html':
                 return FileResponse(target, headers=no_cache_headers)
             return FileResponse(target)
         return FileResponse(os.path.join(FRONTEND_DIST, "index.html"), headers=no_cache_headers)

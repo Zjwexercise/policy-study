@@ -1,4 +1,6 @@
 <script setup>
+import { computed } from 'vue';
+import { summarizePracticeScore } from '../examScoring';
 import { X, Check, AlertCircle, Star, FileText, Swords, CheckCircle2, RotateCcw } from 'lucide-vue-next';
 
 const props = defineProps({
@@ -29,6 +31,8 @@ const props = defineProps({
   }
 });
 
+const score = computed(() => summarizePracticeScore(props.questions));
+
 const emit = defineEmits(['close', 'jump', 'reset-workbook']);
 </script>
 
@@ -54,6 +58,12 @@ const emit = defineEmits(['close', 'jump', 'reset-workbook']);
         >
           <X class="w-5 h-5" />
         </button>
+      </div>
+
+      <div v-if="!isWrongBook && score.maxScore" class="mt-3 p-3 bg-rose-50 rounded-xl shrink-0" aria-live="polite">
+        <p class="text-sm font-bold text-slate-800">{{ score.answered === questions.length ? '本次得分' : '当前得分' }}：<span class="text-2xl text-rose-600">{{ score.score }}</span> / {{ score.maxScore }} 分</p>
+        <p class="text-xs text-slate-600 mt-1">单选 {{ score.singleScore }}/{{ score.singleMax }} 分 · 多选 {{ score.multipleScore }}/{{ score.multipleMax }} 分 · 已答 {{ score.answered }}/{{ questions.length }} 题</p>
+        <p class="text-xs text-slate-500 mt-1">按当前答题卡题目与最新作答记录统计，未答计 0 分；筛选后仅统计筛选范围。</p>
       </div>
 
       <!-- Legend -->

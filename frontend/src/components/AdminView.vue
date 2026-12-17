@@ -24,6 +24,7 @@ import {
 } from 'lucide-vue-next';
 import { api } from '../api';
 import { auth } from '../auth';
+import TrafficMonitor from './TrafficMonitor.vue';
 
 const emit = defineEmits(['switch-tab']);
 
@@ -237,6 +238,8 @@ onMounted(() => {
         </button>
       </div>
     </div>
+
+    <TrafficMonitor v-if="auth.currentUser.value?.role === 'admin'" />
 
     <!-- 数据核心统计看板 -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

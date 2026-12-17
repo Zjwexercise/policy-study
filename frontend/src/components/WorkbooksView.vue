@@ -1,7 +1,9 @@
 <script setup>
+import EssayShortcuts from './EssayShortcuts.vue';
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../api';
 import ConfirmModal from './ConfirmModal.vue';
+import ExamAssessment from './ExamAssessment.vue';
 import {
   isXiao4Workbook,
   isXiao8Workbook,
@@ -9,15 +11,15 @@ import {
   isZhentiWorkbook,
   isTaojuanWorkbook
 } from '../workbookUtils';
-import { 
-  Upload, 
-  FileUp, 
-  Library, 
-  Trash2, 
-  RotateCcw, 
-  BookOpen, 
-  CheckCircle2, 
-  AlertCircle, 
+import {
+  Upload,
+  FileUp,
+  Library,
+  Trash2,
+  RotateCcw,
+  BookOpen,
+  CheckCircle2,
+  AlertCircle,
   Edit3,
   HelpCircle,
   FileCheck
@@ -35,9 +37,10 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
-  'refresh-workbooks', 
-  'select-workbook', 
-  'start-practice'
+  'refresh-workbooks',
+  'select-workbook',
+  'start-practice',
+  'switch-tab'
 ]);
 
 const fileInput = ref(null);
@@ -194,6 +197,12 @@ const saveQuestionEdit = async (q) => {
 
 <template>
   <div class="max-w-5xl mx-auto px-3 sm:px-6 py-4 pb-24 sm:pb-28">
+    <EssayShortcuts />
+      <button @click="emit('switch-tab','materials')" class="w-full text-left mb-4 p-5 rounded-2xl bg-rose-600 text-white cursor-pointer"><span class="text-xs text-rose-100">完整资料背诵库 · 含史纲八章导图</span><h2 class="text-lg font-bold mt-1">按原页分节练习，补齐时政、周年、著作、时间线、会议与史纲导图 →</h2><p class="text-xs text-rose-100 mt-2">主线背诵、分析题补充、选择题记忆；原件对照与资料笔记随账号使用。</p></button>
+    <button @click="emit('switch-tab', 'recall')" class="w-full text-left mb-5 p-5 rounded-2xl bg-slate-900 text-white cursor-pointer hover:bg-slate-800">
+      <span class="text-xs text-rose-300 font-semibold">新资料 · 肖四精简版</span><h2 class="text-lg font-bold mt-1">分析题助背：先想思路，再挖空回忆 →</h2><p class="text-xs text-slate-300 mt-2">新质生产力、从严治党、全过程民主、长征、爱国主义、国际秩序等。先抓答题层次，再练关键词。</p>
+    </button>
+    <ExamAssessment :workbooks="workbooks" />
     <!-- Section 1: Upload New PDF -->
     <div class="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-2xs mb-6">
       <div class="flex items-center gap-2.5 pb-3 border-b border-slate-100">
@@ -207,17 +216,17 @@ const saveQuestionEdit = async (q) => {
       </div>
 
       <!-- Drag & Drop Box -->
-      <div 
+      <div
         @dragover.prevent
         @drop="handleDrop"
         class="mt-4 border-2 border-dashed border-slate-200 hover:border-rose-400 rounded-2xl p-6 text-center transition bg-slate-50/50"
       >
-        <input 
+        <input
           ref="fileInput"
-          type="file" 
+          type="file"
           accept=".pdf"
           @change="handleFileSelect"
-          class="hidden" 
+          class="hidden"
           id="pdf-upload"
         />
 
@@ -237,8 +246,8 @@ const saveQuestionEdit = async (q) => {
         <div v-if="selectedFile" class="mt-4 max-w-md mx-auto space-y-3">
           <div class="text-left">
             <label class="block text-xs font-semibold text-slate-700 mb-1">练习册名称：</label>
-            <input 
-              type="text" 
+            <input
+              type="text"
               v-model="customName"
               placeholder="请输入练习册名称..."
               class="w-full text-xs sm:text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-400"
@@ -422,7 +431,7 @@ const saveQuestionEdit = async (q) => {
                 <h4 class="font-bold text-slate-900 text-base leading-snug">{{ wb.name }}</h4>
                 <p class="text-xs text-slate-400 mt-0.5">创建于 {{ wb.created_at?.slice(0, 10) }}</p>
               </div>
-              <span 
+              <span
                 v-if="String(activeWorkbookId) === String(wb.id)"
                 class="px-2 py-0.5 text-[11px] font-bold bg-rose-50 text-rose-600 rounded-md border border-rose-200 shrink-0"
               >
@@ -449,7 +458,7 @@ const saveQuestionEdit = async (q) => {
             <!-- Progress Bar -->
             <div class="mt-3">
               <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                <div 
+                <div
                   class="bg-rose-500 h-full rounded-full transition-all duration-300"
                   :style="{ width: `${wb.total_questions > 0 ? (wb.answered_count / wb.total_questions * 100) : 0}%` }"
                 ></div>
@@ -509,7 +518,7 @@ const saveQuestionEdit = async (q) => {
             <h3 class="font-bold text-slate-800 text-base">题目校对与浏览 - {{ inspectingWorkbook.name }}</h3>
             <p class="text-xs text-slate-400">共 {{ questionsList.length }} 题，支持快速修改由于PDF扫描导致的不规范字符</p>
           </div>
-          <button 
+          <button
             @click="inspectingWorkbook = null; editingQuestion = null;"
             class="text-slate-400 hover:text-slate-600 px-2 py-1 text-sm font-semibold rounded-lg hover:bg-slate-100"
           >
@@ -522,7 +531,7 @@ const saveQuestionEdit = async (q) => {
         </div>
 
         <div v-else class="overflow-y-auto py-3 space-y-3 flex-1 pr-1">
-          <div 
+          <div
             v-for="q in questionsList"
             :key="q.id"
             class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1.5"

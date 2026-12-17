@@ -69,3 +69,6 @@ all_10_set_*.json
 
 backend/ocr_cache_xiao8/
 scratch_*
+
+# 本地资料原件、OCR缓存和生成库（由构建脚本部署）
+/backend/study_library/

@@ -1,10 +1,11 @@
 import sqlite3
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional, Union
 from database import get_db
+from routers.auth import get_optional_user_from_header, is_admin_user
 
 router = APIRouter(prefix="/api/practice", tags=["practice"])
 
@@ -76,7 +77,11 @@ def resolve_question(cursor, workbook_id, question_id):
     return q
 
 @router.post("/submit")
-def submit_answer(payload: SubmitAnswerModel, conn: sqlite3.Connection = Depends(get_db)):
+def submit_answer(
+    payload: SubmitAnswerModel,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
     cursor = conn.cursor()
     q = resolve_question(cursor, payload.workbook_id, payload.question_id)
     if not q:
@@ -89,32 +94,37 @@ def submit_answer(payload: SubmitAnswerModel, conn: sqlite3.Connection = Depends
     user_ans_norm = normalize_answer(payload.user_answer)
     is_correct = 1 if user_ans_norm == correct_answer else 0
 
-    # 1. 保存/更新 user_progress
-    cursor.execute("""
-        INSERT INTO user_progress (workbook_id, question_id, user_answer, is_correct)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(workbook_id, question_id) DO UPDATE SET
-            user_answer = excluded.user_answer,
-            is_correct = excluded.is_correct,
-            answered_at = CURRENT_TIMESTAMP
-    """, (real_wbid, real_qid, user_ans_norm, is_correct))
-
-    # 2. 如果答错，自动加入或更新错题本
-    if not is_correct:
+    if is_admin_user(current_user):
+        # 1. 保存/更新 user_progress
         cursor.execute("""
-            INSERT INTO wrong_book (workbook_id, question_id, wrong_count, last_wrong_answer, is_mastered)
-            VALUES (?, ?, 1, ?, 0)
+            INSERT INTO user_progress (workbook_id, question_id, user_answer, is_correct)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(workbook_id, question_id) DO UPDATE SET
-                wrong_count = wrong_book.wrong_count + 1,
-                last_wrong_answer = excluded.last_wrong_answer,
-                is_mastered = 0,
-                updated_at = CURRENT_TIMESTAMP
-        """, (real_wbid, real_qid, user_ans_norm))
-    else:
-        # 如果答对了，且之前在错题本中，可以保持记录或便于在错题本中查看掌握情况
-        pass
+                user_answer = excluded.user_answer,
+                is_correct = excluded.is_correct,
+                answered_at = CURRENT_TIMESTAMP
+        """, (real_wbid, real_qid, user_ans_norm, is_correct))
 
-    conn.commit()
+        # 每日历史独立于最新进度，同日同题采用最后一次作答，跨日与重置均保留。
+        study_day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        cursor.execute("""
+            INSERT INTO daily_answers (study_date, question_id, is_correct) VALUES (?, ?, ?)
+            ON CONFLICT(study_date, question_id) DO UPDATE SET is_correct = excluded.is_correct
+        """, (study_day, real_qid, is_correct))
+
+        # 2. 如果答错，自动加入或更新错题本
+        if not is_correct:
+            cursor.execute("""
+                INSERT INTO wrong_book (workbook_id, question_id, wrong_count, last_wrong_answer, is_mastered)
+                VALUES (?, ?, 1, ?, 0)
+                ON CONFLICT(workbook_id, question_id) DO UPDATE SET
+                    wrong_count = wrong_book.wrong_count + 1,
+                    last_wrong_answer = excluded.last_wrong_answer,
+                    is_mastered = 0,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (real_wbid, real_qid, user_ans_norm))
+
+        conn.commit()
 
     return {
         "success": True,
@@ -125,7 +135,13 @@ def submit_answer(payload: SubmitAnswerModel, conn: sqlite3.Connection = Depends
     }
 
 @router.post("/star")
-def toggle_star(payload: StarModel, conn: sqlite3.Connection = Depends(get_db)):
+def toggle_star(
+    payload: StarModel,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    if not is_admin_user(current_user):
+        return {"success": True, "is_starred": payload.is_starred}
     cursor = conn.cursor()
     q = resolve_question(cursor, payload.workbook_id, payload.question_id)
     if not q:
@@ -145,7 +161,13 @@ def toggle_star(payload: StarModel, conn: sqlite3.Connection = Depends(get_db)):
     return {"success": True, "is_starred": payload.is_starred}
 
 @router.post("/kill")
-def toggle_kill(payload: KillModel, conn: sqlite3.Connection = Depends(get_db)):
+def toggle_kill(
+    payload: KillModel,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    if not is_admin_user(current_user):
+        return {"success": True, "is_killed": payload.is_killed}
     cursor = conn.cursor()
     q = resolve_question(cursor, payload.workbook_id, payload.question_id)
     if not q:
@@ -164,10 +186,16 @@ def toggle_kill(payload: KillModel, conn: sqlite3.Connection = Depends(get_db)):
     return {"success": True, "is_killed": payload.is_killed}
 
 @router.post("/study-time")
-def report_study_time(payload: StudyTimeModel, conn: sqlite3.Connection = Depends(get_db)):
-    cursor = conn.cursor()
-    date_str = payload.study_date or datetime.now().strftime("%Y-%m-%d")
+def report_study_time(
+    payload: StudyTimeModel,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    date_str = payload.study_date or datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
     sec = max(1, min(payload.seconds, 7200)) # 限制单次合理步进
+    if not is_admin_user(current_user):
+        return {"success": True, "date": date_str, "logged_seconds": sec}
+    cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO study_logs (study_date, duration_seconds)
         VALUES (?, ?)
@@ -179,8 +207,35 @@ def report_study_time(payload: StudyTimeModel, conn: sqlite3.Connection = Depend
     return {"success": True, "date": date_str, "logged_seconds": sec}
 
 @router.get("/stats")
-def get_global_stats(conn: sqlite3.Connection = Depends(get_db)):
+def get_global_stats(
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
     cursor = conn.cursor()
+    if not is_admin_user(current_user):
+        cursor.execute("SELECT COUNT(DISTINCT id) FROM questions")
+        total_q = cursor.fetchone()[0] or 0
+        cursor.execute("SELECT category, COUNT(id) as total FROM questions GROUP BY category")
+        cats = [
+            {"category": r["category"], "total": r["total"] or 0, "answered": 0, "correct": 0, "accuracy": 0}
+            for r in cursor.fetchall()
+        ]
+        return {
+            "overview": {
+                "total_questions": total_q,
+                "total_answered": 0,
+                "total_correct": 0,
+                "total_wrong": 0,
+                "total_notes": 0,
+                "total_starred": 0,
+                "total_killed": 0,
+                "total_study_seconds": 0,
+                "today_study_seconds": 0,
+                "today_answered": 0,
+            },
+            "categories": cats,
+            "daily_trends": [],
+        }
     
     # 总体统计
     cursor.execute("""
@@ -226,19 +281,18 @@ def get_global_stats(conn: sqlite3.Connection = Depends(get_db)):
         })
 
     # 每日刷题量与学习时长趋势（过去 30 天）
-    today = datetime.now().date()
+    today = datetime.now(timezone(timedelta(hours=8))).date()
     dates = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(29, -1, -1)]
 
     # 获取每日刷题答对答错数据
     cursor.execute("""
         SELECT 
-            date(answered_at) as day,
+            study_date as day,
             COUNT(*) as total,
             SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) as correct,
             SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) as wrong
-        FROM user_progress
-        WHERE answered_at IS NOT NULL
-        GROUP BY date(answered_at)
+        FROM daily_answers
+        GROUP BY study_date
     """)
     q_by_day = {r["day"]: dict(r) for r in cursor.fetchall()}
 

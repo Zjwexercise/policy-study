@@ -55,6 +55,7 @@ const bottomTabs = computed(() => [
 
 const isTabActive = (tabId) => {
   if (props.currentTab === tabId) return true;
+  if (tabId === 'workbooks' && ['recall','materials','xiao8-essays','xiao4-essays'].includes(props.currentTab)) return true;
   if (tabId === 'stats' && (props.currentTab === 'killed' || props.currentTab === 'notes')) {
     return true;
   }

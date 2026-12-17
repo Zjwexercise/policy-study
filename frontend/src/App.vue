@@ -8,15 +8,19 @@ import WrongBookView from './components/WrongBookView.vue';
 import KilledQuestionsView from './components/KilledQuestionsView.vue';
 import NotesView from './components/NotesView.vue';
 import WorkbooksView from './components/WorkbooksView.vue';
+import RecallView from './components/RecallView.vue';
+import MaterialLibraryView from './components/MaterialLibraryView.vue';
 import StatsView from './components/StatsView.vue';
 import MobileQrModal from './components/MobileQrModal.vue';
 import SyncModal from './components/SyncModal.vue';
 import LoginModal from './components/LoginModal.vue';
 import AdminView from './components/AdminView.vue';
 import { auth } from './auth';
+import { startVisitorTracking } from './visitTelemetry.js';
+let visitorTracker = null;
 
 // 有效的标签页列表
-const VALID_TABS = ['welcome', 'practice', 'wrong', 'killed', 'notes', 'workbooks', 'stats', 'admin'];
+const VALID_TABS = ['welcome', 'practice', 'wrong', 'killed', 'notes', 'workbooks', 'stats', 'admin', 'recall', 'materials', 'xiao8-essays', 'xiao4-essays'];
 
 // 初始页面：多级持久化恢复（URL hash -> localStorage -> sessionStorage -> 默认 welcome）
 // 彻底解决刷新、手机息屏、锁屏或后台切回时自动跳回首页欢迎界面的问题
@@ -39,6 +43,8 @@ const getInitialTab = () => {
 };
 
 const currentTab = ref(getInitialTab());
+watch(currentTab, () => visitorTracker?.pageChanged());
+watch(() => auth.currentUser.value?.username, () => visitorTracker?.pageChanged());
 
 watch(currentTab, (val) => {
   if (val && VALID_TABS.includes(val)) {
@@ -129,6 +135,7 @@ const flushStudyTime = async () => {
 };
 
 onMounted(() => {
+  visitorTracker = startVisitorTracking({ getPage: () => currentTab.value, getToken: () => auth.authToken.value, getBase: () => auth.getEffectiveApiBase() });
   loadWorkbooks();
   window.addEventListener('hashchange', handleHashChange);
   auth.initAuth().then(() => {
@@ -165,6 +172,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  visitorTracker?.stop();
   if (timerInterval) clearInterval(timerInterval);
   window.removeEventListener('hashchange', handleHashChange);
   flushStudyTime();
@@ -231,10 +239,18 @@ onUnmounted(() => {
         @switch-tab="currentTab = $event"
       />
 
+      <MaterialLibraryView v-else-if="['materials','xiao8-essays','xiao4-essays'].includes(currentTab)" :key="currentTab" :initial-source-id="currentTab==='xiao8-essays'?'xiao8-full':currentTab==='xiao4-essays'?'xiao4-exam':''" @switch-tab="currentTab = $event" @open-login="showLoginModal = true" />
+
+      <RecallView
+        v-else-if="currentTab === 'recall'"
+        @switch-tab="currentTab = $event"
+      />
+
       <WorkbooksView 
         v-else-if="currentTab === 'workbooks'"
         :workbooks="workbooks"
         :active-workbook-id="activeWorkbookId"
+        @switch-tab="currentTab = $event"
         @refresh-workbooks="loadWorkbooks"
         @select-workbook="selectWorkbook"
         @start-practice="startPractice"

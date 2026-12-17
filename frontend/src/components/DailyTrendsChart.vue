@@ -27,7 +27,7 @@ const activePointIndex = ref(null);
 // 根据时间跨度切片数据
 const filteredData = computed(() => {
   if (!props.dailyTrends || props.dailyTrends.length === 0) return [];
-  const range = Math.min(selectedRange.value, props.dailyTrends.length);
+  const range = selectedRange.value==='all'?props.dailyTrends.length:Math.min(selectedRange.value, props.dailyTrends.length);
   return props.dailyTrends.slice(-range);
 });
 
@@ -78,14 +78,16 @@ const summaryStats = computed(() => {
   
   const totalAnswered = data.reduce((sum, d) => sum + (d.answered || 0), 0);
   const totalMinutes = Math.round(data.reduce((sum, d) => sum + (d.study_minutes || 0), 0) * 10) / 10;
-  const avgAnswered = Math.round(totalAnswered / data.length);
+  const missingDays=data.filter(d=>d.answered==null).length;
+  const knownDays=data.length-missingDays;
+  const avgAnswered = knownDays?Math.round(totalAnswered / knownDays):null;
   const maxAnswered = Math.max(...data.map(d => d.answered || 0));
   
   return {
     totalAnswered,
     totalMinutes,
     avgAnswered,
-    maxAnswered
+    maxAnswered, missingDays, knownDays
   };
 });
 
@@ -137,51 +139,25 @@ const points = computed(() => {
     const x = n > 1 
       ? PADDING.left + (i / (n - 1)) * chartWidth 
       : PADDING.left + chartWidth / 2;
-    const val = d[key] || 0;
+    const known=d[key]!=null && Number.isFinite(Number(d[key]));
+    const val = known?Number(d[key]):0;
     const yRatio = yMax > 0 ? (val / yMax) : 0;
     const y = PADDING.top + chartHeight - (yRatio * chartHeight);
     return {
       x,
       y,
       data: d,
-      value: val,
+      value: known?val:null, known,
       index: i
     };
   });
 });
 
-// 生成三次贝塞尔平滑曲线路径
-const pathD = computed(() => {
-  const pts = points.value;
-  if (pts.length === 0) return '';
-  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
-
-  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i === 0 ? i : i - 1];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[i + 2 < pts.length ? i + 2 : i + 1];
-
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-
-    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-  }
-  return d;
-});
-
-// 面积图底部闭合路径
-const areaD = computed(() => {
-  const pts = points.value;
-  if (pts.length < 2) return '';
-  const first = pts[0];
-  const last = pts[pts.length - 1];
-  const baseline = PADDING.top + chartHeight;
-  return `${pathD.value} L ${last.x.toFixed(1)} ${baseline} L ${first.x.toFixed(1)} ${baseline} Z`;
-});
+// 缺失日期不画点、不跨缺口连线；折线不产生低于0的插值。
+const segments=computed(()=>{const runs=[];let current=[];for(const p of points.value){if(p.known)current.push(p);else if(current.length){runs.push(current);current=[];}}if(current.length)runs.push(current);return runs;});
+const lineFor=pts=>pts.map((p,i)=>`${i?'L':'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+const pathD=computed(()=>segments.value.map(lineFor).join(' '));
+const areaD=computed(()=>segments.value.filter(pts=>pts.length>1).map(pts=>`${lineFor(pts)} L ${pts.at(-1).x.toFixed(1)} ${PADDING.top+chartHeight} L ${pts[0].x.toFixed(1)} ${PADDING.top+chartHeight} Z`).join(' '));
 
 // 当前被激活的高亮数据点
 const activePoint = computed(() => {
@@ -193,7 +169,7 @@ const activePoint = computed(() => {
 const handleMouseMove = (e) => {
   const svg = e.currentTarget;
   const rect = svg.getBoundingClientRect();
-  const mouseX = ((e.clientX - rect.left) / rect.width) * SVG_WIDTH;
+  const mouseX = (((e.touches?.[0]?.clientX ?? e.clientX) - rect.left) / rect.width) * SVG_WIDTH;
   
   // 寻找横坐标最近的数据点
   let closestIdx = 0;
@@ -265,13 +241,13 @@ const handleMouseLeave = () => {
         <!-- 周期切换 -->
         <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 text-xs">
           <button
-            v-for="r in [7, 14, 30]"
+            v-for="r in [7, 14, 30, 'all']"
             :key="r"
             @click="selectedRange = r"
             class="px-2 py-1 rounded-lg font-medium transition cursor-pointer"
             :class="selectedRange === r ? 'bg-white text-slate-800 shadow-2xs font-semibold' : 'text-slate-500 hover:text-slate-800'"
           >
-            近{{ r }}天
+            {{ r==='all'?'全部记录':`近${r}天` }}
           </button>
         </div>
       </div>
@@ -280,16 +256,16 @@ const handleMouseLeave = () => {
     <!-- Mini Overview Badges -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 pb-2 text-xs">
       <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-        <span class="text-slate-400 block mb-0.5">近 {{ selectedRange }} 天总刷题</span>
+        <span class="text-slate-400 block mb-0.5">{{ selectedRange==='all'?'全部':`近${selectedRange}天` }}{{ summaryStats.missingDays?'已知刷题':'总刷题' }}</span>
         <span class="font-bold text-slate-800 text-sm font-mono">{{ summaryStats.totalAnswered }} 题</span>
       </div>
       <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-        <span class="text-slate-400 block mb-0.5">近 {{ selectedRange }} 天总时长</span>
+        <span class="text-slate-400 block mb-0.5">{{ selectedRange==='all'?'全部':`近${selectedRange}天` }}总时长</span>
         <span class="font-bold text-slate-800 text-sm font-mono">{{ summaryStats.totalMinutes }} 分钟</span>
       </div>
       <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-        <span class="text-slate-400 block mb-0.5">日均刷题效率</span>
-        <span class="font-bold text-indigo-600 text-sm font-mono">{{ summaryStats.avgAnswered }} 题/天</span>
+        <span class="text-slate-400 block mb-0.5">{{ summaryStats.missingDays?'已知日期日均':'日均刷题量' }}</span>
+        <span class="font-bold text-indigo-600 text-sm font-mono">{{ summaryStats.avgAnswered ?? '—' }} 题/天</span>
       </div>
       <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
         <span class="text-slate-400 block mb-0.5">单日最高产出</span>
@@ -297,12 +273,14 @@ const handleMouseLeave = () => {
       </div>
     </div>
 
+    <p v-if="summaryStats.missingDays" role="status" class="mt-3 rounded-xl bg-amber-50 border border-amber-100 px-3 py-2 text-xs leading-relaxed text-amber-800">本范围有{{ summaryStats.missingDays }}天历史题数缺失，图中留空不表示没有学习；已保存的学习时长仍可查看。总数仅统计可确认的题数。切换“全部记录”可查看更早的旧日汇总。</p>
     <!-- SVG Line Chart Area -->
     <div class="relative mt-2 select-none">
       <svg 
         :viewBox="`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`"
         class="w-full h-48 sm:h-56 touch-none"
         @mousemove="handleMouseMove"
+        @click="handleMouseMove"
         @touchmove="handleMouseMove"
         @mouseleave="handleMouseLeave"
         @touchend="handleMouseLeave"
@@ -370,7 +348,7 @@ const handleMouseLeave = () => {
             stroke-dasharray="2,2"
           />
           <!-- Outer Pulsing Ring -->
-          <circle 
+          <circle v-if="activePoint.known"
             :cx="activePoint.x" 
             :cy="activePoint.y" 
             r="8" 
@@ -382,11 +360,11 @@ const handleMouseLeave = () => {
         <!-- Data Point Circles -->
         <g class="data-points">
           <circle
-            v-for="pt in points"
+            v-for="pt in points.filter(p=>p.known)"
             :key="pt.index"
             :cx="pt.x"
             :cy="pt.y"
-            :r="activePointIndex === pt.index ? 5.5 : (selectedRange <= 14 ? 3.5 : 2.5)"
+            :r="activePointIndex === pt.index ? 5.5 : (filteredData.length <= 14 ? 3.5 : 2.5)"
             :fill="metricConfig.color"
             stroke="#ffffff"
             :stroke-width="activePointIndex === pt.index ? 2.5 : 1.5"
@@ -399,7 +377,7 @@ const handleMouseLeave = () => {
           <text
             v-for="(pt, idx) in points"
             :key="idx"
-            v-show="selectedRange <= 7 || idx % (selectedRange > 14 ? 3 : 2) === 0 || idx === points.length - 1"
+            v-show="idx % Math.max(1,Math.ceil(points.length/8)) === 0 || idx === points.length - 1"
             :x="pt.x"
             :y="PADDING.top + chartHeight + 18"
             fill="#64748b"
@@ -435,15 +413,15 @@ const handleMouseLeave = () => {
           <div class="space-y-0.5">
             <div class="flex items-center justify-between">
               <span class="text-slate-400">当日刷题：</span>
-              <span class="font-bold text-rose-400 font-mono">{{ activePoint.data.answered }} 题</span>
+              <span class="font-bold text-rose-400 font-mono">{{ activePoint.data.answered==null?'历史题数缺失':activePoint.data.answered+' 题' }}</span>
             </div>
             <div class="flex items-center justify-between text-[11px] text-slate-400">
               <span>正误对比：</span>
-              <span class="font-mono text-emerald-400">对 {{ activePoint.data.correct }} / 错 {{ activePoint.data.wrong }}</span>
+              <span class="font-mono text-emerald-400">{{ activePoint.data.correct==null?'正误未保存':`对 ${activePoint.data.correct} / 错 ${activePoint.data.wrong}` }}</span>
             </div>
             <div class="flex items-center justify-between">
               <span class="text-slate-400">当日正确率：</span>
-              <span class="font-bold text-emerald-400 font-mono">{{ activePoint.data.accuracy }}%</span>
+              <span class="font-bold text-emerald-400 font-mono">{{ activePoint.data.accuracy==null?'未保存':activePoint.data.accuracy+'%' }}</span>
             </div>
             <div class="flex items-center justify-between pt-0.5 border-t border-slate-800">
               <span class="text-slate-400">学习时长：</span>
@@ -454,6 +432,7 @@ const handleMouseLeave = () => {
       </transition>
     </div>
 
+    <details class="mt-3 text-xs text-slate-500"><summary class="cursor-pointer">查看每日记录明细（{{ filteredData.length }}天）</summary><div class="mt-2 max-h-64 overflow-auto"><table class="w-full text-left"><thead><tr><th class="py-2">日期</th><th>刷题</th><th>正误</th><th>时长</th><th>记录来源</th></tr></thead><tbody><tr v-for="day in [...filteredData].reverse()" :key="day.date" :data-date="day.date" class="border-t border-slate-100"><td class="py-2 whitespace-nowrap">{{ day.date }}</td><td>{{ day.answered==null?'历史缺失':day.answered+'题' }}</td><td>{{ day.correct==null?'未保存':`${day.correct}对/${day.wrong}错` }}</td><td>{{ day.study_minutes }}分</td><td>{{ day.answered==null?'缺少旧日期':day.count_source==='legacy-summary'?'旧日汇总':day.answered>0?'按题记录':'无作答记录' }}</td></tr></tbody></table></div></details>
     <!-- Chart Footer Explanation -->
     <div class="mt-2 text-[11px] text-slate-400 flex items-center justify-between">
       <div class="flex items-center gap-1.5">
@@ -461,7 +440,7 @@ const handleMouseLeave = () => {
         <span>提示：手指滑动或鼠标悬停在折线上，可查看每一天的详细刷题正误与专注时长</span>
       </div>
       <div class="hidden sm:block">
-        数据每日凌晨自动归档汇总
+        按北京时间记录；缺失日期留空，旧日汇总单独标注
       </div>
     </div>
   </div>

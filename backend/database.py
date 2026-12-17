@@ -70,6 +70,21 @@ def init_db():
 
     # 学习时长与每日刷题统计表
     cursor.execute("""
+        CREATE TABLE IF NOT EXISTS daily_answers (
+            study_date TEXT NOT NULL,
+            question_id INTEGER NOT NULL,
+            is_correct INTEGER NOT NULL,
+            PRIMARY KEY (study_date, question_id)
+        )
+    """)
+    cursor.execute("""
+        INSERT OR IGNORE INTO daily_answers (study_date, question_id, is_correct)
+        SELECT date(answered_at, '+8 hours'), question_id, COALESCE(is_correct, 0)
+        FROM user_progress WHERE user_answer IS NOT NULL AND user_answer != '' AND answered_at IS NOT NULL
+          AND instr(answered_at, 'T') = 0 -- 旧同步接口写入的 ISO 时间是同步日期，不是作答日期
+    """)
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS study_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         study_date TEXT NOT NULL UNIQUE, -- 'YYYY-MM-DD'
@@ -152,6 +167,41 @@ def init_db():
         description TEXT DEFAULT '',
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
+    """)
+
+    # 第一方访问统计：独立于答题、笔记与账号云同步。
+    cursor.executescript("""
+        CREATE TABLE IF NOT EXISTS site_sessions (
+            session_id TEXT PRIMARY KEY,
+            ip TEXT NOT NULL,
+            user_id INTEGER,
+            user_agent TEXT NOT NULL DEFAULT '',
+            page TEXT NOT NULL,
+            visible INTEGER NOT NULL DEFAULT 1,
+            first_seen REAL NOT NULL,
+            last_seen REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_site_sessions_seen ON site_sessions(last_seen);
+        CREATE TABLE IF NOT EXISTS site_page_views (
+            view_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            ip TEXT NOT NULL,
+            page TEXT NOT NULL,
+            user_id INTEGER,
+            created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_site_views_date ON site_page_views(created_at);
+        CREATE TABLE IF NOT EXISTS site_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ip TEXT NOT NULL,
+            method TEXT NOT NULL,
+            path TEXT NOT NULL,
+            status INTEGER NOT NULL,
+            duration_ms REAL NOT NULL,
+            created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_site_requests_date ON site_requests(created_at);
+        CREATE INDEX IF NOT EXISTS idx_site_requests_ip ON site_requests(ip, created_at);
     """)
 
     # 初始化默认安全配置

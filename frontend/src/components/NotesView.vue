@@ -1,6 +1,7 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { api } from '../api';
+import { auth } from '../auth';
 import { 
   FileText, 
   Trash2, 
@@ -10,7 +11,8 @@ import {
   Check, 
   BookOpen, 
   Sparkles,
-  ArrowLeft
+  ArrowLeft,
+  RefreshCw
 } from 'lucide-vue-next';
 import NoteModal from './NoteModal.vue';
 import { t } from '../i18n';
@@ -30,27 +32,40 @@ const searchQuery = ref('');
 const activeNoteQuestion = ref(null);
 const showNoteModal = ref(false);
 const copiedAll = ref(false);
+const scope = ref('all');
+const loadError = ref('');
+const hasCurrentWorkbook = computed(() => props.workbookId && !['all', 'random', '0', '-1'].includes(String(props.workbookId)));
+const targetWorkbookId = computed(() => scope.value === 'current' && hasCurrentWorkbook.value ? props.workbookId : null);
+let latestRequest = 0;
 
 const loadNotes = async () => {
+  const request = ++latestRequest;
   loading.value = true;
+  loadError.value = '';
   try {
-    const targetId = (props.workbookId && props.workbookId !== 'all') ? props.workbookId : null;
-    const data = await api.getNotes(targetId);
-    notes.value = data;
+    const data = await api.getNotes(targetWorkbookId.value);
+    if (request === latestRequest) notes.value = data;
   } catch (err) {
-    console.error('获取笔记失败', err);
+    if (request === latestRequest) loadError.value = '笔记加载失败，请重试。已有笔记不会被清空。';
   } finally {
-    loading.value = false;
+    if (request === latestRequest) loading.value = false;
   }
 };
+
+watch([targetWorkbookId, () => auth.currentUser.value?.username], () => {
+  notes.value = [];
+  searchQuery.value = '';
+  showNoteModal.value = false;
+  loadNotes();
+}, { immediate: true });
 
 const filteredNotes = computed(() => {
   if (!searchQuery.value.trim()) return notes.value;
   const q = searchQuery.value.toLowerCase();
   return notes.value.filter(n => 
-    n.content.toLowerCase().includes(q) ||
-    n.stem.toLowerCase().includes(q) ||
-    n.category.toLowerCase().includes(q)
+    String(n.content || '').toLowerCase().includes(q) ||
+    String(n.stem || '').toLowerCase().includes(q) ||
+    String(n.category || '').toLowerCase().includes(q)
   );
 });
 
@@ -70,7 +85,7 @@ const deleteNote = async (note) => {
   if (!confirm('确定要删除这条笔记吗？')) return;
   try {
     await api.saveNote(note.question_id, '');
-    notes.value = notes.value.filter(n => n.note_id !== note.note_id);
+    notes.value = notes.value.filter(n => String(n.question_id) !== String(note.question_id));
   } catch (err) {
     alert('删除笔记失败: ' + err.message);
   }
@@ -90,7 +105,11 @@ const copyAllNotes = () => {
 };
 
 onMounted(() => {
-  loadNotes();
+  window.addEventListener('policy-data-synced', loadNotes);
+});
+onUnmounted(() => {
+  latestRequest++;
+  window.removeEventListener('policy-data-synced', loadNotes);
 });
 </script>
 
@@ -126,6 +145,13 @@ onMounted(() => {
         </button>
       </div>
 
+      <div class="flex items-center gap-2 flex-wrap pt-3">
+        <button @click="scope = 'all'" :aria-pressed="scope === 'all'" class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer" :class="scope === 'all' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'text-slate-600 border-slate-200'">全部试卷</button>
+        <button @click="scope = 'current'" :disabled="!hasCurrentWorkbook" :aria-pressed="scope === 'current' && !!hasCurrentWorkbook" class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40" :class="scope === 'current' && hasCurrentWorkbook ? 'bg-amber-50 text-amber-800 border-amber-300' : 'text-slate-600 border-slate-200'">只看当前试卷</button>
+        <button @click="loadNotes" :disabled="loading" aria-label="刷新笔记" class="ml-auto p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer disabled:opacity-40"><RefreshCw class="w-4 h-4" :class="{ 'animate-spin': loading }" /></button>
+      </div>
+      <p class="text-xs text-slate-500 mt-2" role="status">{{ targetWorkbookId ? '当前试卷' : '全部试卷' }} · {{ loading ? '加载中…' : `共 ${notes.length} 条笔记` }}</p>
+
       <!-- Search bar -->
       <div class="pt-3">
         <div class="relative">
@@ -140,6 +166,10 @@ onMounted(() => {
       </div>
     </div>
 
+    <div v-if="loadError" role="alert" class="mb-4 p-4 bg-rose-50 text-rose-700 rounded-xl text-sm">
+      {{ loadError }} <button @click="loadNotes" class="underline cursor-pointer">重新加载</button>
+    </div>
+
     <!-- Loading -->
     <div v-if="loading" class="bg-white rounded-2xl p-12 text-center border border-slate-200 shadow-2xs">
       <div class="inline-block animate-spin w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full mb-3"></div>
@@ -147,19 +177,24 @@ onMounted(() => {
     </div>
 
     <!-- Empty -->
-    <div v-else-if="notes.length === 0" class="bg-white rounded-2xl p-12 text-center border border-slate-200 shadow-2xs">
+    <div v-else-if="!loadError && notes.length === 0" class="bg-white rounded-2xl p-12 text-center border border-slate-200 shadow-2xs">
       <div class="w-16 h-16 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-3">
         <Sparkles class="w-8 h-8" />
       </div>
-      <h3 class="text-base font-bold text-slate-800">还没有记录任何笔记</h3>
-      <p class="text-xs text-slate-500 mt-1">在刷题或错题本中点击“记笔记”，提炼属于你自己的高分必背点！</p>
+      <h3 class="text-base font-bold text-slate-800">{{ targetWorkbookId ? '当前试卷暂无笔记' : '暂无笔记' }}</h3>
+      <p class="text-xs text-slate-500 mt-1">{{ targetWorkbookId ? '其他试卷的笔记仍保留，点击下方查看。' : '在刷题或错题本中点击“记笔记”即可记录。' }}</p>
+      <button v-if="targetWorkbookId" @click="scope = 'all'" class="mt-3 px-4 py-2 bg-amber-600 text-white text-sm rounded-xl cursor-pointer">查看全部笔记</button>
+    </div>
+
+    <div v-else-if="notes.length && !filteredNotes.length" class="bg-white rounded-2xl p-8 text-center border border-slate-200 text-sm text-slate-600">
+      没有匹配的笔记。<button @click="searchQuery = ''" class="text-amber-700 underline cursor-pointer">清除搜索</button>
     </div>
 
     <!-- Notes List -->
     <div v-else class="space-y-4">
       <div
         v-for="note in filteredNotes"
-        :key="note.note_id"
+        :key="note.question_id"
         class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs hover:border-amber-200 transition"
       >
         <div class="flex items-center justify-between pb-2 border-b border-slate-100 gap-2">

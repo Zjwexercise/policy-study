@@ -8,7 +8,6 @@ from fastapi import APIRouter, HTTPException, Depends, Header, Request
 from pydantic import BaseModel, Field
 
 from database import get_db
-from routers.workbooks import purge_workbook_from_records_dict, reset_workbook_sqlite_data
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -135,6 +134,41 @@ def get_current_admin(
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="无权访问管理员后台，需要超级管理员权限")
     return current_user
+
+def get_optional_user_from_header(
+    authorization: Optional[str] = Header(None),
+    conn: sqlite3.Connection = Depends(get_db)
+) -> Optional[dict]:
+    """解析可选 Bearer Token：未登录或无效返回 None（游客模式），有效返回当前用户"""
+    if not authorization:
+        return None
+    parts = authorization.split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    token = parts[1]
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT u.id, u.username, u.phone, u.nickname, u.avatar, u.role, u.is_active, u.created_at
+        FROM user_tokens t
+        JOIN users u ON t.user_id = u.id
+        WHERE t.token = ?
+    """, (token,))
+    row = cursor.fetchone()
+    if not row or row["is_active"] == 0:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "phone": row["phone"] or "",
+        "nickname": row["nickname"],
+        "avatar": row["avatar"],
+        "role": row["role"] or "user",
+        "is_active": row["is_active"],
+        "created_at": row["created_at"],
+    }
+
+def is_admin_user(user: Optional[dict]) -> bool:
+    return bool(user and user.get("role") == "admin")
 
 @router.get("/register-config")
 def get_register_config(conn: sqlite3.Connection = Depends(get_db)):
@@ -418,12 +452,14 @@ def sync_records(
             c_ans_at = 0
 
         if c_reset > s_reset and s_ans_at <= c_reset:
+            from routers.workbooks import purge_workbook_from_records_dict, reset_workbook_sqlite_data
             cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (wb_id_int,))
             qids = [r[0] for r in cursor.fetchall()]
             if current_user.get("role") == "admin":
                 reset_workbook_sqlite_data(cursor, wb_id_int)
             purge_workbook_from_records_dict(server_records, wb_id_int, qids, c_reset)
         elif s_reset > c_reset and c_ans_at <= s_reset:
+            from routers.workbooks import purge_workbook_from_records_dict
             cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (wb_id_int,))
             qids = [r[0] for r in cursor.fetchall()]
             purge_workbook_from_records_dict(client_rec, wb_id_int, qids, s_reset)
@@ -531,6 +567,7 @@ def sync_records(
             updated_at = excluded.updated_at
     """, (user_id, json.dumps(server_records, ensure_ascii=False), json.dumps(server_stats, ensure_ascii=False), now_str))
 
+    # 同步不是作答：导入的旧进度不创建作答日期，也不覆盖已知日期。
     # 双向核心回写：仅管理员将合并后的进度写回原生 SQLite 表，避免其他用户覆盖公共原生表
     if current_user.get("role") == "admin":
         try:
@@ -551,9 +588,8 @@ def sync_records(
                                 user_answer = excluded.user_answer,
                                 is_correct = excluded.is_correct,
                                 is_starred = excluded.is_starred,
-                                is_killed = excluded.is_killed,
-                                answered_at = excluded.answered_at
-                        """, (wb_id, q_id, str(val), is_cor, is_star, is_kill, now_str))
+                                is_killed = excluded.is_killed
+                        """, (wb_id, q_id, str(val), is_cor, is_star, is_kill, None))
                 elif k.startswith("policy_wrong_cnt_"):
                     parts = k.split("_")
                     if len(parts) >= 5 and parts[3].isdigit() and parts[4].isdigit():

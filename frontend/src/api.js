@@ -1,7 +1,17 @@
+import { studyDate, mergeDailyTrends } from './dailyStats.js';
 import { localStore } from './localStore';
 import { auth } from './auth';
 
 const API_BASE = '/api';
+
+function getAuthHeaders(extra = {}) {
+  const token = auth.authToken.value || sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
+  return token ? { ...extra, 'Authorization': `Bearer ${token}` } : { ...extra };
+}
+
+function isBackendAdminSession() {
+  return auth.currentUser.value?.role === 'admin';
+}
 
 // 状态：后端 API 是否可用
 let isOfflineMode = null;
@@ -83,7 +93,9 @@ export const api = {
       list = await localStore.getWorkbooks();
     } else {
       try {
-        const res = await fetch(`${API_BASE}/workbooks`);
+        const res = await fetch(`${API_BASE}/workbooks`, {
+          headers: getAuthHeaders()
+        });
         if (!res.ok) throw new Error();
         list = await res.json();
       } catch {
@@ -120,7 +132,9 @@ export const api = {
   async getWorkbook(id) {
     if (await detectMode()) return localStore.getWorkbook(id);
     try {
-      const res = await fetch(`${API_BASE}/workbooks/${id}`);
+      const res = await fetch(`${API_BASE}/workbooks/${id}`, {
+        headers: getAuthHeaders()
+      });
       if (!res.ok) throw new Error();
       return await res.json();
     } catch {
@@ -139,6 +153,7 @@ export const api = {
 
     const res = await fetch(`${API_BASE}/workbooks/upload`, {
       method: 'POST',
+      headers: getAuthHeaders(),
       body: formData
     });
     const data = await res.json();
@@ -159,7 +174,10 @@ export const api = {
     let serverResult = null;
     if (String(id) !== 'all' && String(id) !== 'random' && !await detectMode()) {
       try {
-        const res = await fetch(`${API_BASE}/workbooks/${id}/reset`, { method: 'POST' });
+        const res = await fetch(`${API_BASE}/workbooks/${id}/reset`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
         if (res.ok) {
           serverResult = await res.json();
         }
@@ -186,7 +204,10 @@ export const api = {
     if (await detectMode()) {
       throw new Error('默认真题集不可删除');
     }
-    const res = await fetch(`${API_BASE}/workbooks/${id}`, { method: 'DELETE' });
+    const res = await fetch(`${API_BASE}/workbooks/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
     if (!res.ok) throw new Error('删除练习册失败');
     return res.json();
   },
@@ -194,12 +215,14 @@ export const api = {
   // 题目与刷题
   async getQuestions(workbookId, params = {}) {
     let questions = [];
-    if (await detectMode()) {
+    if (await detectMode() || (!isBackendAdminSession() && params.status && params.status !== 'all')) {
       questions = await localStore.getQuestions(workbookId, params);
     } else {
       try {
         const query = new URLSearchParams(params).toString();
-        const res = await fetch(`${API_BASE}/workbooks/${workbookId}/questions?${query}`);
+        const res = await fetch(`${API_BASE}/workbooks/${workbookId}/questions?${query}`, {
+          headers: getAuthHeaders()
+        });
         if (res.ok) {
           questions = await res.json();
         } else {
@@ -260,7 +283,7 @@ export const api = {
       try {
         const res = await fetch(`${API_BASE}/practice/submit`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             workbook_id: Number(workbookId) || workbookId,
             question_id: questionId,
@@ -286,7 +309,7 @@ export const api = {
       try {
         const res = await fetch(`${API_BASE}/practice/star`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             workbook_id: workbookId,
             question_id: questionId,
@@ -312,7 +335,7 @@ export const api = {
       try {
         const res = await fetch(`${API_BASE}/practice/kill`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             workbook_id: workbookId,
             question_id: questionId,
@@ -330,10 +353,12 @@ export const api = {
   },
 
   async getKilledQuestions(params = {}) {
-    if (await detectMode()) return localStore.getKilledQuestions(params);
+    if (await detectMode() || !isBackendAdminSession()) return localStore.getKilledQuestions(params);
     try {
       const query = new URLSearchParams(params).toString();
-      const res = await fetch(`${API_BASE}/practice/killed-questions?${query}`);
+      const res = await fetch(`${API_BASE}/practice/killed-questions?${query}`, {
+        headers: getAuthHeaders()
+      });
       if (!res.ok) throw new Error();
       return await res.json();
     } catch {
@@ -348,7 +373,10 @@ export const api = {
     } else {
       try {
         const url = workbookId ? `${API_BASE}/practice/killed-questions/clear?workbook_id=${workbookId}` : `${API_BASE}/practice/killed-questions/clear`;
-        const res = await fetch(url, { method: 'DELETE' });
+        const res = await fetch(url, {
+          method: 'DELETE',
+          headers: getAuthHeaders()
+        });
         if (!res.ok) throw new Error();
         result = await res.json();
       } catch {
@@ -365,7 +393,7 @@ export const api = {
     }
     const res = await fetch(`${API_BASE}/questions/${questionId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(data)
     });
     if (!res.ok) throw new Error('保存修改题目失败');
@@ -375,12 +403,14 @@ export const api = {
   // 错题本
   async getWrongQuestions(params = {}) {
     let list = [];
-    if (await detectMode()) {
+    if (await detectMode() || !isBackendAdminSession()) {
       list = await localStore.getWrongQuestions(params);
     } else {
       try {
         const query = new URLSearchParams(params).toString();
-        const res = await fetch(`${API_BASE}/wrong-book?${query}`);
+        const res = await fetch(`${API_BASE}/wrong-book?${query}`, {
+          headers: getAuthHeaders()
+        });
         if (!res.ok) throw new Error();
         list = await res.json();
       } catch {
@@ -417,7 +447,7 @@ export const api = {
       try {
         const res = await fetch(`${API_BASE}/wrong-book/${questionId}/master`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ is_mastered: isMastered })
         });
         if (!res.ok) throw new Error();
@@ -441,7 +471,7 @@ export const api = {
       try {
         const res = await fetch(`${API_BASE}/wrong-book/reset-answers`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ workbook_id: (workbookId && workbookId !== 'all') ? Number(workbookId) : null })
         });
         if (res.ok) {
@@ -460,7 +490,8 @@ export const api = {
     } else {
       try {
         const res = await fetch(`${API_BASE}/wrong-book/${questionId}/reset-answer`, {
-          method: 'POST'
+          method: 'POST',
+          headers: getAuthHeaders()
         });
         if (!res.ok) throw new Error();
         result = await res.json();
@@ -479,7 +510,10 @@ export const api = {
     } else {
       try {
         const url = workbookId ? `${API_BASE}/wrong-book/clear?workbook_id=${workbookId}` : `${API_BASE}/wrong-book/clear`;
-        const res = await fetch(url, { method: 'DELETE' });
+        const res = await fetch(url, {
+          method: 'DELETE',
+          headers: getAuthHeaders()
+        });
         if (!res.ok) throw new Error();
         result = await res.json();
       } catch {
@@ -492,10 +526,12 @@ export const api = {
 
   // 考点笔记
   async getNotes(workbookId) {
-    if (await detectMode()) return localStore.getNotes(workbookId);
+    if (await detectMode() || !isBackendAdminSession()) return localStore.getNotes(workbookId);
     try {
       const url = workbookId ? `${API_BASE}/notes?workbook_id=${workbookId}` : `${API_BASE}/notes`;
-      const res = await fetch(url);
+      const res = await fetch(url, {
+        headers: getAuthHeaders()
+      });
       if (!res.ok) throw new Error();
       return await res.json();
     } catch {
@@ -511,7 +547,7 @@ export const api = {
       try {
         const res = await fetch(`${API_BASE}/notes/${questionId}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ content })
         });
         if (!res.ok) throw new Error();
@@ -526,23 +562,16 @@ export const api = {
 
   // 统计与系统
   async reportStudyTime(seconds) {
-    let result;
-    if (await detectMode()) {
-      result = await localStore.reportStudyTime(seconds);
-    } else {
+    let result = await localStore.reportStudyTime(seconds);
+    if (!await detectMode()) {
       try {
         const res = await fetch(`${API_BASE}/practice/study-time`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ seconds })
+          method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ seconds, study_date: studyDate() })
         });
-        if (!res.ok) throw new Error();
-        result = await res.json();
-      } catch {
-        result = await localStore.reportStudyTime(seconds);
-      }
+        if (res.ok) result = await res.json();
+      } catch (e) {}
     }
-    // 关键修正：学习计时后台静默上报，严禁调用 notifyUserAction() 产生周期性重载
     return result;
   },
 
@@ -553,39 +582,60 @@ export const api = {
     } catch (e) {}
 
     let serverStats = null;
-    if (!await detectMode()) {
+    if (isBackendAdminSession() && !await detectMode()) {
       try {
-        const res = await fetch(`${API_BASE}/practice/stats`);
+        const res = await fetch(`${API_BASE}/practice/stats`, {
+          headers: getAuthHeaders()
+        });
         if (res.ok) {
           serverStats = await res.json();
         }
       } catch (e) {}
     }
 
-    const localAns = (localStats && localStats.answered_count) || 0;
+    if (!isBackendAdminSession() && localStats) {
+      return {
+        total_questions: localStats.overview?.total_questions || 0,
+        answered_count: localStats.overview?.total_answered || 0,
+        correct_count: localStats.overview?.total_correct || 0,
+        wrong_count: localStats.overview?.total_wrong || 0,
+        killed_count: localStats.overview?.total_killed || 0,
+        study_time_minutes: Math.round((localStats.overview?.total_study_seconds || 0) / 60),
+        accuracy: localStats.overview?.total_answered > 0
+          ? Math.round((localStats.overview.total_correct / localStats.overview.total_answered) * 1000) / 10
+          : 0,
+        overview: localStats.overview,
+        categories: localStats.categories || [],
+        daily_trends: localStats.daily_trends || []
+      };
+    }
+
+    const localAns = (localStats && localStats.overview?.total_answered) || 0;
     const serverAns = (serverStats && serverStats.overview && serverStats.overview.total_answered) || 0;
     const answered = Math.max(localAns, serverAns);
 
-    const localCor = (localStats && localStats.correct_count) || 0;
+    const localCor = (localStats && localStats.overview?.total_correct) || 0;
     const serverCor = (serverStats && serverStats.overview && serverStats.overview.total_correct) || 0;
     const correct = Math.max(localCor, serverCor);
 
-    const localWrong = (localStats && localStats.wrong_count) || 0;
+    const localWrong = (localStats && localStats.overview?.total_wrong) || 0;
     const serverWrong = (serverStats && serverStats.overview && serverStats.overview.total_wrong) || 0;
     const wrong = Math.max(localWrong, serverWrong);
 
-    const localKilled = (localStats && localStats.killed_count) || 0;
+    const localKilled = (localStats && localStats.overview?.total_killed) || 0;
     const serverKilled = (serverStats && serverStats.overview && serverStats.overview.total_killed) || 0;
     const killed = Math.max(localKilled, serverKilled);
 
-    const localMin = (localStats && localStats.study_time_minutes) || 0;
+    const localMin = (localStats && (localStats.overview?.total_study_seconds / 60)) || 0;
     const serverSec = (serverStats && serverStats.overview && serverStats.overview.total_study_seconds) || 0;
     const studyMin = Math.max(localMin, Math.round(serverSec / 60));
 
     const accuracy = answered > 0 ? Math.round((correct / answered) * 1000) / 10 : 0;
+    const dailyTrends = mergeDailyTrends(localStats?.daily_trends || [], serverStats?.daily_trends || []);
+    const today = dailyTrends.find(day => day.date === studyDate()) || {};
 
     return {
-      total_questions: 3081,
+      total_questions: Math.max(localStats?.overview?.total_questions || 0, serverStats?.overview?.total_questions || 0),
       answered_count: answered,
       correct_count: correct,
       wrong_count: wrong,
@@ -593,17 +643,18 @@ export const api = {
       study_time_minutes: studyMin,
       accuracy,
       overview: {
-        total_questions: 3081,
+        total_questions: Math.max(localStats?.overview?.total_questions || 0, serverStats?.overview?.total_questions || 0),
         total_answered: answered,
         total_correct: correct,
         total_wrong: wrong,
         total_killed: killed,
+        total_notes: localStats?.overview?.total_notes ?? serverStats?.overview?.total_notes ?? 0,
         total_study_seconds: studyMin * 60,
-        today_study_seconds: (serverStats && serverStats.overview && serverStats.overview.today_study_seconds) || 0,
-        today_answered: (serverStats && serverStats.overview && serverStats.overview.today_answered) || 0
+        today_study_seconds: today.study_seconds || 0,
+        today_answered: today.answered || 0
       },
       categories: (serverStats && serverStats.categories) || (localStats && localStats.categories) || [],
-      daily_trends: (serverStats && serverStats.daily_trends) || []
+      daily_trends: dailyTrends
     };
   },
 
@@ -652,6 +703,20 @@ export const api = {
     } catch {
       return { allow_registration: true, invite_code_required: true };
     }
+  },
+
+  async getTraffic(ip = '', signal, visitorType = 'all') {
+    const token = auth.authToken.value || sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
+    const res = await fetch(`${API_BASE}/admin/traffic?visitor_type=${encodeURIComponent(visitorType)}${ip ? '&ip=' + encodeURIComponent(ip) : ''}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({}));
+      const failure = new Error(error.detail || '访问统计加载失败');
+      failure.status = res.status;
+      throw failure;
+    }
+    return res.json();
   },
 
   async getAdminStats() {

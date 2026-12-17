@@ -1,4 +1,5 @@
 <script setup>
+import EssayShortcuts from './EssayShortcuts.vue';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { 
   Play, 
@@ -808,6 +809,12 @@ const handleLogout = async () => {
         </div>
 
       </div>
+
+      <EssayShortcuts />
+      <button @click="handleJumpTab('materials')" class="w-full text-left mb-4 p-5 rounded-2xl bg-rose-600 text-white cursor-pointer"><span class="text-xs text-rose-100">完整资料背诵库</span><h2 class="text-lg font-bold mt-1">完整资料按优先级分点背诵，原PDF可对照 →</h2><p class="text-xs text-rose-100 mt-2">主线背诵 · 分析题补充 · 选择题记忆，登录后使用。</p></button>
+      <button @click="handleJumpTab('recall')" class="w-full text-left mb-8 p-5 sm:p-6 rounded-2xl bg-slate-900 dark:bg-rose-950 text-white shadow-sm cursor-pointer hover:bg-slate-800">
+        <span class="text-xs font-semibold text-rose-300">分析题助背 · 肖四精简版已接入</span><h2 class="text-lg sm:text-xl font-bold mt-2">先想思路，再挖空，最后脱稿回忆 →</h2><p class="text-sm text-slate-300 mt-2">新接入7页肖四精简背诵，对应30张练习卡；精简原文挖空与完整版理解分开练，原有笔记和记录保留。</p>
+      </button>
 
       <!-- ========================================== -->
       <!-- 3. 特色备考核心利器 (Feature Cards) -->

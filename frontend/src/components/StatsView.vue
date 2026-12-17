@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { api } from '../api';
 import { 
   BarChart3, 
@@ -25,7 +25,7 @@ const stats = ref(null);
 const loading = ref(true);
 
 const loadStats = async () => {
-  loading.value = true;
+  if(!stats.value)loading.value = true;
   try {
     const data = await api.getStats();
     stats.value = data;
@@ -49,7 +49,9 @@ const formatSeconds = (sec) => {
 
 onMounted(() => {
   loadStats();
+  window.addEventListener('policy-data-synced',loadStats);
 });
+onUnmounted(()=>window.removeEventListener('policy-data-synced',loadStats));
 </script>
 
 <template>

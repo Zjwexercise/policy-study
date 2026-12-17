@@ -7,24 +7,37 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from typing import Optional, List
 from database import get_db, UPLOAD_DIR
 from pdf_parser import parse_politics_pdf
+from routers.auth import get_optional_user_from_header, is_admin_user, get_current_admin
 
 router = APIRouter(prefix="/api/workbooks", tags=["workbooks"])
 
 @router.get("")
-def list_workbooks(conn: sqlite3.Connection = Depends(get_db)):
+def list_workbooks(
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
     cursor = conn.cursor()
-    cursor.execute("""
-    SELECT 
-        w.id, w.name, w.filename, w.total_questions, w.description, w.created_at,
-        COUNT(DISTINCT CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' THEN up.question_id END) as answered_count,
-        COUNT(DISTINCT CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' AND up.is_correct = 1 THEN up.question_id END) as correct_count,
-        COUNT(DISTINCT wb.question_id) as wrong_count
-    FROM workbooks w
-    LEFT JOIN user_progress up ON w.id = up.workbook_id
-    LEFT JOIN wrong_book wb ON w.id = wb.workbook_id AND wb.is_mastered = 0
-    GROUP BY w.id
-    ORDER BY w.id DESC
-    """)
+    if is_admin_user(current_user):
+        cursor.execute("""
+        SELECT 
+            w.id, w.name, w.filename, w.total_questions, w.description, w.created_at,
+            COUNT(DISTINCT CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' THEN up.question_id END) as answered_count,
+            COUNT(DISTINCT CASE WHEN up.user_answer IS NOT NULL AND up.user_answer != '' AND up.is_correct = 1 THEN up.question_id END) as correct_count,
+            COUNT(DISTINCT wb.question_id) as wrong_count
+        FROM workbooks w
+        LEFT JOIN user_progress up ON w.id = up.workbook_id
+        LEFT JOIN wrong_book wb ON w.id = wb.workbook_id AND wb.is_mastered = 0
+        GROUP BY w.id
+        ORDER BY w.id DESC
+        """)
+    else:
+        cursor.execute("""
+        SELECT 
+            w.id, w.name, w.filename, w.total_questions, w.description, w.created_at,
+            0 as answered_count, 0 as correct_count, 0 as wrong_count
+        FROM workbooks w
+        ORDER BY w.id DESC
+        """)
     rows = cursor.fetchall()
     
     result = []
@@ -186,8 +199,12 @@ def reset_workbook_sqlite_data(cursor: sqlite3.Cursor, workbook_id: int):
 
 
 @router.post("/{workbook_id}/reset")
-def reset_workbook_progress(workbook_id: int, conn: sqlite3.Connection = Depends(get_db)):
-    """重置练习进度（用于二刷、三刷，重置已答题目和错题记录，保留收藏与笔记）"""
+def reset_workbook_progress(
+    workbook_id: int,
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """重置练习进度（严格按当前登录账号隔离，绝不影响其他用户的云端与本地记录）"""
     cursor = conn.cursor()
     cursor.execute("SELECT id FROM workbooks WHERE id = ?", (workbook_id,))
     if not cursor.fetchone():
@@ -196,29 +213,36 @@ def reset_workbook_progress(workbook_id: int, conn: sqlite3.Connection = Depends
     cursor.execute("SELECT id FROM questions WHERE workbook_id = ?", (workbook_id,))
     qids = [r[0] for r in cursor.fetchall()]
 
-    # 1. 重置 SQLite 原生表（保留收藏和斩题标记）
-    reset_workbook_sqlite_data(cursor, workbook_id)
-
-    # 2. 深度清理所有用户的 user_cloud_data，并写入重置时间戳墓碑防止多端旧缓存回流复活
     reset_ts = int(time.time() * 1000)
-    try:
-        cursor.execute("SELECT user_id, records_json FROM user_cloud_data")
-        for u_id, rec_str in cursor.fetchall():
-            rec = json.loads(rec_str) if rec_str else {}
-            purge_workbook_from_records_dict(rec, workbook_id, qids, reset_ts)
-            cursor.execute(
-                "UPDATE user_cloud_data SET records_json = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
-                (json.dumps(rec, ensure_ascii=False), u_id)
-            )
-    except Exception as e:
-        print(f"清理云端备份记录异常: {e}")
+
+    if is_admin_user(current_user):
+        reset_workbook_sqlite_data(cursor, workbook_id)
+
+    if current_user:
+        try:
+            u_id = current_user["id"]
+            cursor.execute("SELECT records_json FROM user_cloud_data WHERE user_id = ?", (u_id,))
+            row = cursor.fetchone()
+            if row:
+                rec = json.loads(row[0]) if row[0] else {}
+                purge_workbook_from_records_dict(rec, workbook_id, qids, reset_ts)
+                cursor.execute(
+                    "UPDATE user_cloud_data SET records_json = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
+                    (json.dumps(rec, ensure_ascii=False), u_id)
+                )
+        except Exception as e:
+            print(f"清理云端备份记录异常: {e}")
 
     conn.commit()
 
     return {"success": True, "reset_at": reset_ts, "message": "练习进度已重置，可以开始全新一轮刷题！"}
 
 @router.delete("/{workbook_id}")
-def delete_workbook(workbook_id: int, conn: sqlite3.Connection = Depends(get_db)):
+def delete_workbook(
+    workbook_id: int,
+    admin_user: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
     cursor = conn.cursor()
     cursor.execute("SELECT file_path FROM workbooks WHERE id = ?", (workbook_id,))
     row = cursor.fetchone()
