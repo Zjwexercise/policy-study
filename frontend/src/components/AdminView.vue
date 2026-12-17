@@ -66,8 +66,12 @@ const baseUrl = import.meta.env.BASE_URL;
 const prankGallery = [
   { key: 'fat-fish', label: '🐟 大肥鱼（可爱）', img: `${baseUrl}fat-fish.png` },
   { key: 'anime-ninja', label: '⚡ 动漫忍者（佐助风）', img: `${baseUrl}anime-ninja.png` },
-  { key: 'spooky-ghost', label: '👻 午夜鬼影（恐怖）', img: `${baseUrl}spooky-ghost.png` }
+  { key: 'spooky-ghost', label: '👻 午夜鬼影（恐怖渐变）', img: `${baseUrl}spooky-ghost.png` },
+  { key: 'spooky-eyes', label: '👁️ 暗黑凝视（恐怖渐变）', img: `${baseUrl}spooky-eyes.png` },
+  { key: 'spooky-shadow', label: '🕯️ 门缝暗影（恐怖渐变）', img: `${baseUrl}spooky-shadow.png` },
+  { key: 'spooky-smile', label: '🤡 深夜诡笑（恐怖渐变）', img: `${baseUrl}spooky-smile.png` }
 ];
+const spookyKeys = ['spooky-ghost', 'spooky-eyes', 'spooky-shadow', 'spooky-smile'];
 const announcements = ref([]);
 const editingAnnId = ref(null);
 const annTitle = ref('系统公告');
@@ -96,7 +100,7 @@ const prankCfg = ref({
   enabled: false,
   interval_seconds: 180,
   image_mode: 'random',
-  selected_images: ['fat-fish', 'anime-ninja', 'spooky-ghost'],
+  selected_images: ['fat-fish', 'anime-ninja', 'spooky-ghost', 'spooky-eyes', 'spooky-shadow', 'spooky-smile'],
   target_scope: 'all',
   title: '⚡ 突脸突击检查！',
   content: '抓到你了！别摸鱼，快回去认真刷政治选择题！'
@@ -257,17 +261,35 @@ const resetAnnForm = () => {
 const fillFatFishPrank = (imgKey = 'random') => {
   editingAnnId.value = null;
   annLevel.value = 'prank';
-  annImageKey.value = imgKey;
-  if (imgKey === 'spooky-ghost') {
+  let picked = imgKey;
+  if (imgKey === 'spooky-random') {
+    picked = spookyKeys[Math.floor(Math.random() * spookyKeys.length)];
+  }
+  annImageKey.value = picked;
+  if (picked === 'spooky-eyes') {
+    annTitle.value = '👁️ 暗黑凝视 · 你在摸鱼吗？';
+    annContent.value = '黑暗里有双眼睛一直盯着你……快回去刷政治选择题！';
+  } else if (picked === 'spooky-shadow') {
+    annTitle.value = '🕯️ 门缝暗影 · 别回头';
+    annContent.value = '门缝外面有人看着你刷题呢，点击右上角 ✕ 赶紧继续学习！';
+  } else if (picked === 'spooky-smile') {
+    annTitle.value = '🤡 深夜诡笑 · 抓到你了';
+    annContent.value = '嘿嘿嘿……抓到你在摸鱼了，还不快回去刷肖四？';
+  } else if (picked === 'spooky-ghost') {
     annTitle.value = '👻 午夜突击检查！';
     annContent.value = '嘘……别回头，快专心回去刷政治选择题！';
-  } else if (imgKey === 'anime-ninja') {
+  } else if (picked === 'anime-ninja') {
     annTitle.value = '⚡ 写轮眼凝视警告！';
     annContent.value = '你摸鱼的样子已经全部被我看穿了，快回去刷题！';
   } else {
     annTitle.value = '🐟 突脸警告！大肥鱼来监督学习啦';
     annContent.value = '被盯上了！别摸鱼啦，快乖乖回去刷政治选择题！';
   }
+};
+
+const selectSpookyPoolOnly = () => {
+  prankCfg.value.selected_images = [...spookyKeys];
+  showToast('已切换为 4 张恐怖渐变图池');
 };
 
 const togglePrankPoolImage = (key) => {
@@ -659,10 +681,10 @@ onMounted(() => {
           </button>
           <button
             type="button"
-            @click="fillFatFishPrank('spooky-ghost')"
-            class="px-3 py-2 text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition cursor-pointer"
+            @click="fillFatFishPrank('spooky-random')"
+            class="px-3 py-2 text-xs font-bold text-red-900 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition cursor-pointer"
           >
-            👻 恐怖鬼影
+            👁️ 恐怖渐变突脸
           </button>
           <button
             type="button"
@@ -781,6 +803,13 @@ onMounted(() => {
             >
               <img :src="img.img" :alt="img.label" class="w-5 h-5 rounded object-cover" />
               <span>{{ img.label }}</span>
+            </button>
+            <button
+              type="button"
+              @click="selectSpookyPoolOnly"
+              class="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer transition"
+            >
+              👻 仅选恐怖渐变图
             </button>
           </div>
 

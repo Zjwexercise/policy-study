@@ -1,6 +1,6 @@
 <script setup>
 import { computed, watch, onUnmounted } from 'vue';
-import { Bell, AlertTriangle, Megaphone } from 'lucide-vue-next';
+import { Bell, AlertTriangle, Megaphone, X } from 'lucide-vue-next';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -12,19 +12,46 @@ const emit = defineEmits(['close']);
 
 const baseUrl = import.meta.env.BASE_URL;
 const isPrank = computed(() => props.announcement?.level === 'prank');
+const isSpooky = computed(() => (props.announcement?.image_key || '').startsWith('spooky-'));
 
 const prankTheme = computed(() => {
   const key = props.announcement?.image_key || 'fat-fish';
+  if (key === 'spooky-eyes') {
+    return {
+      img: `${baseUrl}spooky-eyes.png`,
+      badge: '👁️ 暗黑凝视 · 渐变入侵',
+      badgeCls: 'bg-red-800/90 text-red-100 border border-red-500/40',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-linear-to-r from-red-900 to-rose-800 hover:from-red-800 hover:to-rose-700 text-white',
+      btnText: '👁️ 别盯着我！赶紧回去刷题'
+    };
+  }
+  if (key === 'spooky-shadow') {
+    return {
+      img: `${baseUrl}spooky-shadow.png`,
+      badge: '🕯️ 门缝暗影 · 渐变入侵',
+      badgeCls: 'bg-slate-800/90 text-slate-100 border border-slate-500/40',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-linear-to-r from-slate-800 to-zinc-700 hover:from-slate-700 hover:to-zinc-600 text-white',
+      btnText: '🕯️ 关上门！马上专心刷题'
+    };
+  }
+  if (key === 'spooky-smile') {
+    return {
+      img: `${baseUrl}spooky-smile.png`,
+      badge: '🤡 深夜诡笑 · 渐变入侵',
+      badgeCls: 'bg-crimson-800 bg-rose-900/90 text-rose-100 border border-rose-500/40',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-linear-to-r from-rose-900 to-red-800 hover:from-rose-800 hover:to-red-700 text-white',
+      btnText: '😱 溜了溜了，回去认真刷题'
+    };
+  }
   if (key === 'spooky-ghost') {
     return {
       img: `${baseUrl}spooky-ghost.png`,
-      badge: '👻 午夜突脸警告',
-      badgeCls: 'bg-red-700 text-red-100',
-      cardCls: 'spooky-pop bg-linear-to-b from-zinc-950 via-slate-950 to-black border-4 border-red-900/90 text-slate-100',
-      imgWrapCls: 'border-red-900/80 bg-black',
-      imgCls: 'spooky-shake',
-      titleCls: 'text-red-400',
-      bodyCls: 'bg-white/5 text-slate-200 border-red-950',
+      badge: '👻 午夜鬼影 · 渐变入侵',
+      badgeCls: 'bg-red-700/90 text-red-100 border border-red-500/40',
+      imgCls: 'spooky-creep',
       btnCls: 'bg-linear-to-r from-red-800 to-rose-700 hover:from-red-700 hover:to-rose-600 text-white',
       btnText: '😱 吓一跳！赶紧回去刷题压压惊'
     };
@@ -34,11 +61,7 @@ const prankTheme = computed(() => {
       img: `${baseUrl}anime-ninja.png`,
       badge: '⚡ 动漫忍者突脸',
       badgeCls: 'bg-rose-600 text-white',
-      cardCls: 'fat-fish-pop bg-linear-to-b from-slate-900 via-indigo-950 to-slate-950 border-4 border-rose-500/80 text-white',
-      imgWrapCls: 'border-rose-400/70 bg-slate-900',
       imgCls: 'fat-fish-wobble',
-      titleCls: 'text-rose-300',
-      bodyCls: 'bg-white/10 text-slate-100 border-white/10',
       btnCls: 'bg-linear-to-r from-rose-600 via-red-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white',
       btnText: '⚡ 写轮眼凝视：这就回去继续刷题！'
     };
@@ -47,11 +70,7 @@ const prankTheme = computed(() => {
     img: `${baseUrl}fat-fish.png`,
     badge: '🐟 大肥鱼突脸警告',
     badgeCls: 'bg-sky-500 text-white',
-    cardCls: 'fat-fish-pop bg-linear-to-b from-sky-50 via-white to-cyan-50 border-4 border-sky-300/90 text-slate-900',
-    imgWrapCls: 'border-white bg-sky-100',
     imgCls: 'fat-fish-wobble',
-    titleCls: 'text-slate-900',
-    bodyCls: 'bg-white/90 text-slate-700 border-sky-100',
     btnCls: 'bg-linear-to-r from-sky-500 via-cyan-500 to-teal-500 hover:from-sky-600 hover:to-teal-600 text-white',
     btnText: '🐟 摸摸大肥鱼，乖乖回去刷题'
   };
@@ -120,15 +139,16 @@ onUnmounted(() => setPageLock(false));
       v-if="show && announcement"
       role="dialog"
       aria-modal="true"
-      class="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm touch-none select-none"
+      class="fixed inset-0 z-[99999] flex items-center justify-center p-4 touch-none select-none"
+      :class="isPrank && isSpooky ? 'bg-transparent' : 'bg-slate-950/80 backdrop-blur-sm'"
       @wheel.prevent
       @touchmove.self.prevent
     >
-      <!-- 搞怪 / 动漫 / 恐怖：真·全屏占满屏幕突脸模式 -->
+      <!-- 搞怪 / 动漫 / 恐怖：真·全屏占满屏幕（恐怖图支持缓慢渐变覆盖全屏 + 右上角 X 关闭） -->
       <div
         v-if="isPrank"
         class="fixed inset-0 w-screen h-screen overflow-hidden select-text bg-black"
-        :class="announcement.image_key === 'spooky-ghost' ? 'spooky-pop' : 'fat-fish-pop'"
+        :class="isSpooky ? 'spooky-fade-in' : 'fat-fish-pop'"
         @click.stop
       >
         <!-- 全屏铺满突脸大图 -->
@@ -141,6 +161,17 @@ onUnmounted(() => setPageLock(false));
 
         <!-- 上下轻微暗角渐变，保证文案和按钮清晰可见 -->
         <div class="absolute inset-0 bg-linear-to-b from-black/65 via-transparent to-black/80 pointer-events-none"></div>
+
+        <!-- 右上角 X 快捷关闭按钮 -->
+        <button
+          type="button"
+          @click="emit('close')"
+          title="关闭"
+          aria-label="关闭弹窗"
+          class="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 text-white/90 hover:text-white border border-white/30 backdrop-blur-md flex items-center justify-center shadow-2xl transition active:scale-90 cursor-pointer"
+        >
+          <X class="w-5 h-5" />
+        </button>
 
         <!-- 顶部悬浮标题 -->
         <div class="relative z-10 pt-8 sm:pt-10 px-5 text-center space-y-2">
@@ -229,21 +260,17 @@ onUnmounted(() => setPageLock(false));
   0%, 100% { transform: scale(1.03) rotate(-2deg); }
   50% { transform: scale(1.08) rotate(2.5deg); }
 }
-@keyframes spookyPop {
-  0% { opacity: 0; transform: scale(0.3); filter: brightness(2.2); }
-  35% { opacity: 1; transform: scale(1.14) rotate(-2deg); filter: brightness(1.3); }
-  55% { transform: scale(1.04) rotate(2deg); }
-  75% { transform: scale(1.02) rotate(-1deg); }
-  100% { opacity: 1; transform: scale(1) rotate(0deg); filter: brightness(1); }
+@keyframes spookyFadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
-@keyframes spookyShake {
-  0%, 100% { transform: scale(1.05) translate(0, 0); }
-  25% { transform: scale(1.08) translate(-2px, 1px); }
-  50% { transform: scale(1.06) translate(2px, -1px); }
-  75% { transform: scale(1.09) translate(-1px, -2px); }
+@keyframes spookyCreep {
+  0% { transform: scale(1.0); filter: brightness(0.75) contrast(1.08); }
+  50% { transform: scale(1.07); filter: brightness(1.04) contrast(1.16); }
+  100% { transform: scale(1.02); filter: brightness(0.88) contrast(1.1); }
 }
 .fat-fish-pop { animation: fatFishPop 0.52s cubic-bezier(0.22, 1.35, 0.36, 1) forwards; }
 .fat-fish-wobble { animation: fatFishWobble 1.8s ease-in-out infinite; }
-.spooky-pop { animation: spookyPop 0.42s cubic-bezier(0.16, 1.2, 0.3, 1) forwards; }
-.spooky-shake { animation: spookyShake 0.45s ease-in-out infinite; }
+.spooky-fade-in { animation: spookyFadeIn 2.4s ease-in forwards; }
+.spooky-creep { animation: spookyCreep 5.5s ease-in-out infinite; }
 </style>

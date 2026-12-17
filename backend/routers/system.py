@@ -17,13 +17,20 @@ from routers.auth import get_optional_user_from_header, get_client_ip
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
-PRANK_IMAGE_KEYS = ["fat-fish", "anime-ninja", "spooky-ghost"]
+PRANK_IMAGE_KEYS = [
+    "fat-fish",
+    "anime-ninja",
+    "spooky-ghost",
+    "spooky-eyes",
+    "spooky-shadow",
+    "spooky-smile",
+]
 
 DEFAULT_PRANK_CONFIG = {
     "enabled": False,
     "interval_seconds": 180,
     "image_mode": "random",  # 'random' | 'fixed'
-    "selected_images": ["fat-fish", "anime-ninja", "spooky-ghost"],
+    "selected_images": list(PRANK_IMAGE_KEYS),
     "target_scope": "all",
     "title": "⚡ 突脸突击检查！",
     "content": "抓到你了！别摸鱼，快回去认真刷政治选择题！",
