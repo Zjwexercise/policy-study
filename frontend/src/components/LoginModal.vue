@@ -33,7 +33,7 @@ const activeTab = ref('login'); // 'login' | 'register'
 const username = ref('');
 const password = ref('');
 const nickname = ref('');
-const inviteCode = ref('2027kaoyan');
+const inviteCode = ref('');
 const loading = ref(false);
 const errorMsg = ref('');
 const successMsg = ref('');
@@ -442,7 +442,7 @@ const testServerConnection = async () => {
             <div v-if="activeTab === 'register'">
               <div class="flex items-center justify-between mb-1">
                 <label class="block text-xs font-semibold text-slate-700">注册邀请码 / 防恶意刷号口令</label>
-                <span class="text-[10px] text-rose-500 font-medium">默认口令: 2027kaoyan</span>
+                <span class="text-[10px] text-slate-400">请联系管理员获取</span>
               </div>
               <div class="relative">
                 <input 

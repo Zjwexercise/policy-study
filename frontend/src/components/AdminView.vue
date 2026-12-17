@@ -45,7 +45,7 @@ const stats = ref({
 const settings = ref({
   allow_registration: true,
   invite_code_enabled: true,
-  invite_code: '2027kaoyan'
+  invite_code: ''
 });
 
 const users = ref([]);
@@ -353,7 +353,7 @@ onMounted(() => {
             <input 
               v-model="settings.invite_code"
               type="text"
-              placeholder="例如: 2027kaoyan"
+              placeholder="请输入自定义注册口令"
               class="w-full pl-8 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 font-mono"
             />
             <Key class="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" />

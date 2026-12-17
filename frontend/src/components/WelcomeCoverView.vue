@@ -63,7 +63,7 @@ const authMode = ref('login'); // 'login' | 'register'
 const username = ref('');
 const password = ref('');
 const nickname = ref('');
-const inviteCode = ref('2027kaoyan');
+const inviteCode = ref('');
 const rememberDevice = ref(true);
 const authLoading = ref(false);
 const authError = ref('');
@@ -754,7 +754,7 @@ const handleLogout = async () => {
                   <input
                     v-model="inviteCode"
                     type="text"
-                    placeholder="默认邀请码: 2027kaoyan"
+                    placeholder="请输入注册邀请码"
                     class="w-full py-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition"
                   />
                 </div>
