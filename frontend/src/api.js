@@ -591,6 +591,21 @@ export const api = {
     return result;
   },
 
+  async getLeaderboard(sortBy = 'answered') {
+    if (await detectMode()) {
+      return { offline: true, sort_by: sortBy, total_participants: 0, my_rank: null, items: [] };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/practice/leaderboard?sort_by=${encodeURIComponent(sortBy)}`, {
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) throw new Error();
+      return await res.json();
+    } catch {
+      return { offline: true, sort_by: sortBy, total_participants: 0, my_rank: null, items: [] };
+    }
+  },
+
   async getStats() {
     let localStats = null;
     try {

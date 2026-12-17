@@ -18,6 +18,7 @@ import {
   ChevronRight
 } from 'lucide-vue-next';
 import DailyTrendsChart from './DailyTrendsChart.vue';
+import LeaderboardCard from './LeaderboardCard.vue';
 
 const emit = defineEmits(['open-sync', 'open-mobile-qr', 'switch-tab']);
 
@@ -276,6 +277,8 @@ onUnmounted(()=>window.removeEventListener('policy-data-synced',loadStats));
       </div>
 
       <!-- Tips Box -->
+      <LeaderboardCard />
+
       <div class="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 sm:p-5 text-amber-950 text-xs sm:text-sm leading-relaxed">
         <div class="flex items-center gap-2 font-bold text-amber-900 mb-2">
           <Lightbulb class="w-4 h-4 text-amber-600" />

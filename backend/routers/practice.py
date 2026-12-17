@@ -1,5 +1,7 @@
+import json
 import sqlite3
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
@@ -344,4 +346,134 @@ def get_global_stats(
         "overview": overview,
         "categories": categories,
         "daily_trends": daily_trends
+    }
+
+
+def _mask_display_name(nickname: str, username: str) -> str:
+    name = (nickname or "").strip()
+    if name and not re.match(r"^1[3-9]\d{9}$", name):
+        return name
+    raw = (username or "").strip()
+    if re.match(r"^1[3-9]\d{9}$", raw):
+        return f"{raw[:3]}****{raw[-4:]}"
+    return raw or "考研同学"
+
+
+def _extract_user_metrics(records_json: str, stats_json: str, today_str: str) -> tuple[int, int, float, int, int]:
+    """从单用户云端同步 JSON 中提取去重答题数、答对数、正确率、累计/今日专注时长"""
+    answered_qids = set()
+    correct_qids = set()
+    study_by_day: dict[str, int] = {}
+
+    if records_json:
+        try:
+            rec = json.loads(records_json)
+            if isinstance(rec, dict):
+                for k, v in rec.items():
+                    if not v:
+                        continue
+                    if k.startswith("policy_ans_"):
+                        parts = k.split("_")
+                        if len(parts) >= 4:
+                            answered_qids.add(parts[-1])
+                    elif k.startswith("policy_cor_") and str(v) == "1":
+                        correct_qids.add(k[len("policy_cor_"):])
+                    elif k == "policy_study_logs":
+                        try:
+                            logs = json.loads(v) if isinstance(v, str) else v
+                            if isinstance(logs, dict):
+                                for d_k, sec in logs.items():
+                                    study_by_day[d_k] = max(study_by_day.get(d_k, 0), int(sec or 0))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+    if stats_json:
+        try:
+            st = json.loads(stats_json)
+            if isinstance(st, dict):
+                for d_k, sec in st.items():
+                    if isinstance(sec, (int, float)):
+                        study_by_day[d_k] = max(study_by_day.get(d_k, 0), int(sec))
+        except Exception:
+            pass
+
+    answered = len(answered_qids)
+    correct = len(correct_qids & answered_qids) if answered_qids else 0
+    accuracy = round((correct / answered) * 100, 1) if answered > 0 else 0.0
+    total_sec = sum(v for v in study_by_day.values() if v > 0)
+    today_sec = study_by_day.get(today_str, 0)
+    return answered, correct, accuracy, total_sec, today_sec
+
+
+@router.get("/leaderboard")
+def get_leaderboard(
+    sort_by: str = "answered",
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """全站刷题排行榜（按刷题量/正确率/专注时长排序，隐藏手机号与隐私凭据）"""
+    cursor = conn.cursor()
+    now = time.time()
+    today_str = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+
+    online_uids = {
+        r[0]
+        for r in cursor.execute(
+            "SELECT DISTINCT user_id FROM site_sessions WHERE user_id IS NOT NULL AND visible = 1 AND last_seen >= ?",
+            (now - 60,)
+        ).fetchall()
+    }
+
+    rows = cursor.execute("""
+        SELECT u.id, u.username, u.nickname, c.records_json, c.stats_json
+        FROM users u
+        LEFT JOIN user_cloud_data c ON u.id = c.user_id
+        WHERE COALESCE(u.is_active, 1) = 1
+    """).fetchall()
+
+    cur_uid = current_user["id"] if current_user else None
+    items = []
+    for r in rows:
+        uid = r["id"]
+        answered, correct, accuracy, total_sec, today_sec = _extract_user_metrics(
+            r["records_json"] or "", r["stats_json"] or "", today_str
+        )
+        display_name = _mask_display_name(r["nickname"] or "", r["username"] or "")
+        items.append({
+            "user_id": uid,
+            "display_name": display_name,
+            "avatar_char": display_name[:1] or "研",
+            "is_me": uid == cur_uid,
+            "is_online": uid in online_uids,
+            "answered_count": answered,
+            "correct_count": correct,
+            "accuracy": accuracy,
+            "study_seconds": total_sec,
+            "today_study_seconds": today_sec,
+        })
+
+    mode = sort_by if sort_by in ("answered", "accuracy", "study_time") else "answered"
+    if mode == "accuracy":
+        items.sort(key=lambda x: (1 if x["answered_count"] >= 20 else 0, x["accuracy"], x["answered_count"], x["study_seconds"]), reverse=True)
+    elif mode == "study_time":
+        items.sort(key=lambda x: (x["study_seconds"], x["answered_count"], x["accuracy"]), reverse=True)
+    else:
+        items.sort(key=lambda x: (x["answered_count"], x["accuracy"], x["study_seconds"]), reverse=True)
+
+    my_rank = None
+    ranked = []
+    for idx, item in enumerate(items, start=1):
+        item["rank"] = idx
+        if item["is_me"]:
+            my_rank = item
+        if idx <= 50:
+            ranked.append(item)
+
+    return {
+        "sort_by": mode,
+        "total_participants": len(items),
+        "my_rank": my_rank,
+        "items": ranked,
     }
