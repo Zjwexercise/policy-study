@@ -174,21 +174,25 @@ onUnmounted(() => {
           :class="prankTheme.imgCls"
         />
 
-        <!-- 上下轻微暗角渐变，保证文案和按钮清晰可见 -->
-        <div class="absolute inset-0 bg-linear-to-b from-black/65 via-transparent to-black/80 pointer-events-none"></div>
+        <!-- 上下轻微暗角渐变（仅普通搞怪图显示，恐怖模式保留纯净满屏画面） -->
+        <div
+          v-if="!isSpooky"
+          class="absolute inset-0 bg-linear-to-b from-black/65 via-transparent to-black/80 pointer-events-none"
+        ></div>
 
-        <!-- 右上角 X 快捷关闭按钮 -->
+        <!-- 右上角 X 快捷关闭按钮（纯图标无字迹） -->
         <button
           type="button"
           @click="emit('close')"
           title="关闭"
           aria-label="关闭弹窗"
-          class="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 text-white/90 hover:text-white border border-white/30 backdrop-blur-md flex items-center justify-center shadow-2xl transition active:scale-90 cursor-pointer"
+          class="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 w-11 h-11 rounded-full flex items-center justify-center shadow-2xl transition active:scale-90 cursor-pointer"
+          :class="isSpooky ? 'bg-black/35 hover:bg-black/75 text-white/70 hover:text-white border border-white/15 backdrop-blur-xs' : 'bg-black/55 hover:bg-black/80 text-white/90 hover:text-white border border-white/30 backdrop-blur-md'"
         >
           <X class="w-5 h-5" />
         </button>
 
-        <!-- 顶部悬浮标题（恐怖模式下隐藏大标题，避免遮挡画面主体，仅留右上角 X） -->
+        <!-- 顶部悬浮标题（恐怖模式彻底隐藏，零字迹） -->
         <div v-if="!isSpooky" class="relative z-10 pt-8 sm:pt-10 px-5 text-center space-y-2">
           <div class="flex items-center justify-center gap-2">
             <span class="px-3 py-1 text-xs font-extrabold rounded-full shadow-lg" :class="prankTheme.badgeCls">
@@ -203,12 +207,11 @@ onUnmounted(() => {
           </h3>
         </div>
 
-        <!-- 底部悬浮文案与关闭按钮（恐怖模式极简半透明贴底，让恐怖人脸 100% 占满视觉中心） -->
-        <div class="absolute bottom-5 sm:bottom-8 inset-x-0 z-10 px-5 flex flex-col items-center gap-2.5">
+        <!-- 底部悬浮文案与关闭按钮（恐怖模式彻底隐藏，纯画面 + 右上角 X 关闭） -->
+        <div v-if="!isSpooky" class="absolute bottom-5 sm:bottom-8 inset-x-0 z-10 px-5 flex flex-col items-center gap-2.5">
           <p
             v-if="announcement.content"
-            class="max-w-md w-full text-center font-semibold leading-relaxed whitespace-pre-wrap break-words backdrop-blur-xs rounded-2xl px-4 py-2.5 border shadow-2xl max-h-28 overflow-y-auto overscroll-contain"
-            :class="isSpooky ? 'text-xs sm:text-sm text-red-100/90 bg-black/45 border-red-900/40' : 'text-sm sm:text-base text-white bg-black/55 border-white/20'"
+            class="max-w-md w-full text-center text-sm sm:text-base font-semibold text-white leading-relaxed whitespace-pre-wrap break-words bg-black/55 backdrop-blur-xs rounded-2xl px-4 py-2.5 border border-white/20 shadow-2xl max-h-28 overflow-y-auto overscroll-contain"
           >
             {{ announcement.content }}
           </p>
