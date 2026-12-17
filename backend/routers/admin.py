@@ -1,5 +1,7 @@
 import json
+import secrets
 import sqlite3
+import time
 import urllib.request
 from datetime import datetime
 from typing import Dict, Any, Optional
@@ -7,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
 from database import get_db
-from routers.auth import get_current_admin
+from routers.auth import get_current_admin, hash_password
+from routers.traffic import PAGES, browser_label, is_ip_banned
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -70,6 +73,9 @@ def sync_kvdb_users(conn: sqlite3.Connection):
 class UpdateStatusRequest(BaseModel):
     is_active: int = Field(..., description="1 为启用/正常，0 为封禁")
 
+class ResetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=4, max_length=64, description="管理员设置的新临时密码")
+
 class UpdateSettingsRequest(BaseModel):
     allow_registration: bool = Field(..., description="是否开放全站新用户注册")
     invite_code_enabled: bool = Field(..., description="是否强制验证注册邀请码")
@@ -125,8 +131,9 @@ def get_user_list(
     admin: dict = Depends(get_current_admin),
     conn: sqlite3.Connection = Depends(get_db)
 ):
-    """获取全站所有注册用户列表及做题情况"""
+    """获取全站所有注册用户列表、实时登录在线状态及做题情况"""
     cursor = conn.cursor()
+    now = time.time()
     cursor.execute("""
         SELECT u.id, u.username, u.phone, u.nickname, u.role, u.is_active, u.created_at, u.last_login,
                c.records_json
@@ -135,7 +142,22 @@ def get_user_list(
         ORDER BY u.id DESC
     """)
     rows = cursor.fetchall()
-    
+
+    token_counts = {
+        r[0]: r[1]
+        for r in cursor.execute("SELECT user_id, COUNT(*) FROM user_tokens GROUP BY user_id").fetchall()
+    }
+    latest_sessions = {}
+    for s in cursor.execute("""
+        SELECT user_id, ip, page, visible, last_seen, user_agent
+        FROM site_sessions
+        WHERE user_id IS NOT NULL
+        ORDER BY last_seen DESC
+    """).fetchall():
+        uid = s["user_id"]
+        if uid not in latest_sessions:
+            latest_sessions[uid] = s
+
     user_list = []
     for r in rows:
         records_count = 0
@@ -147,9 +169,24 @@ def get_user_list(
                 notes_count = sum(1 for item in records.values() if isinstance(item, dict) and item.get("note"))
             except Exception:
                 pass
-                
+
+        uid = r["id"]
+        sess = latest_sessions.get(uid)
+        active_tokens = token_counts.get(uid, 0)
+        is_online = bool(sess and sess["visible"] == 1 and sess["last_seen"] >= now - 60)
+        if is_online:
+            login_status = "online"
+        elif active_tokens > 0:
+            login_status = "logged_in"
+        else:
+            login_status = "offline"
+
+        last_ip = sess["ip"] if sess else ""
+        ua = sess["user_agent"] if sess else ""
+        device_type = "手机/平板" if any(m in ua for m in ["Mobile", "Android", "iPhone", "iPad"]) else ("桌面/其他" if ua else "")
+
         user_list.append({
-            "id": r["id"],
+            "id": uid,
             "username": r["username"],
             "phone": r["phone"] or "",
             "nickname": r["nickname"],
@@ -159,12 +196,52 @@ def get_user_list(
             "last_login": r["last_login"],
             "records_count": records_count,
             "notes_count": notes_count,
-            "is_current_admin": r["id"] == admin["id"]
+            "is_current_admin": uid == admin["id"],
+            "is_online": is_online,
+            "login_status": login_status,
+            "active_tokens": active_tokens,
+            "current_page": PAGES.get(sess["page"], sess["page"]) if sess else "",
+            "last_ip": last_ip,
+            "last_ip_banned": is_ip_banned(last_ip) if last_ip else False,
+            "last_seen": sess["last_seen"] if sess else None,
+            "device": f"{browser_label(ua)} / {device_type}" if ua else ""
         })
         
     return {
         "success": True,
         "users": user_list
+    }
+
+@router.post("/users/{user_id}/reset-password")
+def admin_reset_user_password(
+    user_id: int,
+    req: ResetPasswordRequest,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """管理员重置指定用户密码（单向加盐哈希存储并立即吊销旧登录凭据）"""
+    clean_pwd = req.new_password.strip()
+    if len(clean_pwd) < 4:
+        raise HTTPException(status_code=400, detail="新密码长度不能少于 4 位")
+
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, username, role FROM users WHERE id = ?", (user_id,))
+    target = cursor.fetchone()
+    if not target:
+        raise HTTPException(status_code=404, detail="目标用户不存在")
+
+    new_salt = secrets.token_hex(16)
+    new_hash = hash_password(clean_pwd, new_salt)
+    cursor.execute(
+        "UPDATE users SET password_hash = ?, salt = ? WHERE id = ?",
+        (new_hash, new_salt, user_id)
+    )
+    cursor.execute("DELETE FROM user_tokens WHERE user_id = ?", (user_id,))
+    conn.commit()
+
+    return {
+        "success": True,
+        "message": f"已重置用户 [{target['username']}] 的密码并令其旧登录失效，请将新密码告知对方"
     }
 
 @router.post("/users/sync-kvdb")

@@ -760,6 +760,19 @@ export const api = {
     return data;
   },
 
+  async resetUserPassword(userId, newPassword) {
+    const res = await fetch(`${API_BASE}/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ new_password: newPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || '重置密码失败');
+    }
+    return data;
+  },
+
   async getAdminStats() {
     const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/stats`, {

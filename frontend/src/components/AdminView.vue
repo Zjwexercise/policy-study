@@ -54,6 +54,10 @@ const statusFilter = ref('all'); // 'all' | 'active' | 'banned'
 
 const showDeleteConfirm = ref(false);
 const userToDelete = ref(null);
+const showResetPwdModal = ref(false);
+const userToResetPwd = ref(null);
+const resetPwdInput = ref('');
+const resetPwdDone = ref('');
 
 const showToast = (msg, type = 'success') => {
   toastMsg.value = msg;
@@ -132,6 +136,66 @@ const confirmDeleteUser = (user) => {
   }
   userToDelete.value = user;
   showDeleteConfirm.value = true;
+};
+
+const openResetPwdModal = (user) => {
+  userToResetPwd.value = user;
+  resetPwdInput.value = '';
+  resetPwdDone.value = '';
+  showResetPwdModal.value = true;
+};
+
+const generateTempPwd = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  resetPwdInput.value = out;
+};
+
+const executeResetPassword = async () => {
+  if (!userToResetPwd.value) return;
+  const pwd = resetPwdInput.value.trim();
+  if (pwd.length < 4) {
+    showToast('新密码长度不能少于 4 位', 'error');
+    return;
+  }
+  actionLoading.value = true;
+  try {
+    const res = await api.resetUserPassword(userToResetPwd.value.id, pwd);
+    resetPwdDone.value = pwd;
+    showToast(res.message || '密码重置成功');
+    await loadData();
+  } catch (err) {
+    showToast(err.message || '重置密码失败', 'error');
+  } finally {
+    actionLoading.value = false;
+  }
+};
+
+const copyResetPwd = async () => {
+  if (!resetPwdDone.value) return;
+  try {
+    await navigator.clipboard.writeText(resetPwdDone.value);
+    showToast('已复制新临时密码');
+  } catch {
+    showToast('请手动复制上方密码', 'error');
+  }
+};
+
+const handleKickUserIp = async (user) => {
+  if (!user.last_ip || user.is_current_admin) return;
+  actionLoading.value = true;
+  try {
+    const res = user.last_ip_banned ? await api.unbanIp(user.last_ip) : await api.kickIp(user.last_ip, 300);
+    showToast(res.message || '操作成功');
+    await loadData();
+  } catch (err) {
+    showToast(err.message || '操作失败', 'error');
+  } finally {
+    actionLoading.value = false;
+  }
 };
 
 const handleSyncKvdb = async () => {
@@ -445,7 +509,7 @@ onMounted(() => {
               <th class="px-4 py-3">ID</th>
               <th class="px-4 py-3">用户与昵称</th>
               <th class="px-4 py-3">角色权限</th>
-              <th class="px-4 py-3">账号状态</th>
+              <th class="px-4 py-3">账号与登录状态</th>
               <th class="px-4 py-3">做题数据</th>
               <th class="px-4 py-3">注册 / 最后登录</th>
               <th class="px-4 py-3 text-right">安全操作</th>
@@ -506,22 +570,49 @@ onMounted(() => {
                 </span>
               </td>
 
-              <!-- 账号状态 -->
-              <td class="px-4 py-3">
-                <span 
-                  v-if="user.is_active === 1"
-                  class="px-2 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md inline-flex items-center gap-1"
-                >
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  正常
-                </span>
-                <span 
-                  v-else
-                  class="px-2 py-0.5 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-md inline-flex items-center gap-1"
-                >
-                  <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                  已封禁
-                </span>
+              <!-- 账号与登录状态 -->
+              <td class="px-4 py-3 space-y-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span 
+                    v-if="user.is_active === 1"
+                    class="px-2 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md inline-flex items-center gap-1"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    正常
+                  </span>
+                  <span 
+                    v-else
+                    class="px-2 py-0.5 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-md inline-flex items-center gap-1"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                    已封禁
+                  </span>
+
+                  <span
+                    v-if="user.login_status === 'online'"
+                    class="px-2 py-0.5 text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 rounded-md inline-flex items-center gap-1"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>
+                    在线 · {{ user.current_page || '访问中' }}
+                  </span>
+                  <span
+                    v-else-if="user.login_status === 'logged_in'"
+                    class="px-2 py-0.5 text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md"
+                  >
+                    已登录 ({{ user.active_tokens }}台设备)
+                  </span>
+                  <span
+                    v-else
+                    class="px-2 py-0.5 text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200 rounded-md"
+                  >
+                    未登录
+                  </span>
+                </div>
+                <div v-if="user.last_ip" class="text-[11px] text-slate-400 font-mono flex items-center gap-1.5">
+                  <span>IP: {{ user.last_ip }}</span>
+                  <span v-if="user.device" class="font-sans text-slate-400">· {{ user.device }}</span>
+                  <span v-if="user.last_ip_banned" class="font-sans text-rose-600 font-semibold">(已临时下线)</span>
+                </div>
               </td>
 
               <!-- 做题记录 -->
@@ -540,7 +631,29 @@ onMounted(() => {
 
               <!-- 操作 -->
               <td class="px-4 py-3 text-right">
-                <div class="flex items-center justify-end gap-1.5">
+                <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                  <!-- 重置密码按钮 -->
+                  <button
+                    @click="openResetPwdModal(user)"
+                    :disabled="actionLoading"
+                    class="px-2.5 py-1 text-xs font-semibold rounded-lg border text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border-indigo-200 transition cursor-pointer disabled:opacity-40"
+                    title="为该用户设置新临时密码并令旧登录失效"
+                  >
+                    重置密码
+                  </button>
+
+                  <!-- 强制下线 IP (5分钟) 快捷按钮 -->
+                  <button
+                    v-if="!user.is_current_admin && user.last_ip"
+                    @click="handleKickUserIp(user)"
+                    :disabled="actionLoading"
+                    class="px-2.5 py-1 text-xs font-semibold rounded-lg border transition cursor-pointer disabled:opacity-40"
+                    :class="user.last_ip_banned ? 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-300' : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'"
+                    title="封禁该用户最近IP 5分钟，对方页面仅显示服务器异常"
+                  >
+                    {{ user.last_ip_banned ? '解除下线' : '强制下线' }}
+                  </button>
+
                   <!-- 封禁 / 解封按钮 -->
                   <button
                     @click="handleToggleStatus(user)"
@@ -570,6 +683,66 @@ onMounted(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- 重置密码弹窗 -->
+    <div 
+      v-if="showResetPwdModal" 
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in"
+      @click.self="showResetPwdModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm p-5 space-y-4">
+        <div class="flex items-center gap-3 text-indigo-600">
+          <div class="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center shrink-0">
+            <Key class="w-5 h-5 text-indigo-600" />
+          </div>
+          <div>
+            <h3 class="font-bold text-slate-800 text-base">重置用户密码</h3>
+            <p class="text-xs text-slate-500">账号 @{{ userToResetPwd?.username }}</p>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-semibold text-slate-700">设置新临时密码（至少4位）</label>
+            <button type="button" @click="generateTempPwd" class="text-[11px] text-indigo-600 hover:underline font-medium cursor-pointer">
+              随机生成
+            </button>
+          </div>
+          <input
+            v-model="resetPwdInput"
+            type="text"
+            placeholder="输入或点击随机生成新密码"
+            class="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+          />
+          <p class="text-[11px] text-slate-400">
+            重置后将按单向加盐哈希安全保存，并自动令该用户旧登录失效。
+          </p>
+        </div>
+
+        <div v-if="resetPwdDone" class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-2 text-xs text-emerald-800">
+          <span>新密码：<strong class="font-mono text-sm">{{ resetPwdDone }}</strong></span>
+          <button type="button" @click="copyResetPwd" class="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">复制</button>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            @click="showResetPwdModal = false"
+            class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+          >
+            关闭
+          </button>
+          <button
+            type="button"
+            @click="executeResetPassword"
+            :disabled="actionLoading || resetPwdInput.trim().length < 4"
+            class="px-4 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+          >
+            {{ actionLoading ? '重置中...' : '确认重置密码' }}
+          </button>
+        </div>
       </div>
     </div>
 

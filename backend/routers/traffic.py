@@ -156,7 +156,8 @@ def browser_label(ua):
 
 
 @router.get('/api/admin/traffic')
-def traffic_dashboard(ip: Optional[str] = Query(None, max_length=64),
+def traffic_dashboard(request: Request,
+                      ip: Optional[str] = Query(None, max_length=64),
                       visitor_type: Literal['all', 'guest', 'account'] = 'all',
                       admin: dict = Depends(get_current_admin),
                       conn: sqlite3.Connection = Depends(get_db)):
@@ -254,7 +255,8 @@ def traffic_dashboard(ip: Optional[str] = Query(None, max_length=64),
         item['is_banned'] = item['ip'] in ban_map
         item['banned_until'] = ban_map.get(item['ip'])
     return {'overview': overview, 'sessions': sessions, 'requests': requests, 'top_pages': top_pages,
-            'ip_activity': ip_activity, 'active_bans': active_bans, 'visitor_type': visitor_type,
+            'ip_activity': ip_activity, 'active_bans': active_bans, 'current_admin_ip': client_ip(request),
+            'visitor_type': visitor_type,
             'generated_at': now, 'online_window_seconds': 60, 'retention_days': {'requests': 7, 'sessions': 30}}
 
 
