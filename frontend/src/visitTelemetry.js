@@ -14,6 +14,10 @@ export function startVisitorTracking({ getPage, getToken, getBase }) {
     fetch(`${base}/api/visit/pulse`, {
       method: 'POST', headers, keepalive: true,
       body: JSON.stringify({ session_id: session, view_id: viewId, page: getPage()==='xiao4-essays'?'materials':getPage(), visible: !forceHidden && document.visibilityState === 'visible' })
+    }).then(res => {
+      if (res && res.status === 503) {
+        window.dispatchEvent(new CustomEvent('policy-server-error'));
+      }
     }).catch(() => {});
   }
   function pageChanged() { viewId = makeId(); pulse(); }

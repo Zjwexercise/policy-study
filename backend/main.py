@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 
 from database import init_db, UPLOAD_DIR
 from seed_data import seed_default_workbook
@@ -19,7 +19,7 @@ from routers.system import router as system_router
 from routers.auth import router as auth_router
 from routers.admin import router as admin_router
 from routers.translate import router as translate_router
-from routers.traffic import router as traffic_router, client_ip, log_request
+from routers.traffic import router as traffic_router, client_ip, log_request, is_ip_banned, is_admin_request
 from routers.study_library import router as study_library_router
 from starlette.concurrency import run_in_threadpool
 
@@ -47,16 +47,47 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+STEALTH_503_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>服务器异常</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #334155; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .box { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 36px 32px; max-width: 380px; width: 90%; text-align: center; box-shadow: 0 4px 20px rgba(15,23,42,.05); }
+  .code { font-size: 42px; font-weight: 800; color: #64748b; margin-bottom: 8px; }
+  h1 { font-size: 18px; margin: 0 0 8px; color: #0f172a; }
+  p { font-size: 13px; color: #64748b; margin: 0 0 20px; line-height: 1.6; }
+  button { background: #0f172a; color: #fff; border: none; border-radius: 10px; padding: 9px 20px; font-size: 13px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="code">503</div>
+    <h1>服务器异常</h1>
+    <p>当前服务响应异常，请稍后刷新页面重试。</p>
+    <button onclick="location.reload()">重新加载</button>
+  </div>
+</body>
+</html>"""
+
 @app.middleware("http")
 async def request_statistics(request: Request, call_next):
     started = time.perf_counter()
     status = 500
+    req_ip = client_ip(request)
     try:
+        if is_ip_banned(req_ip) and not is_admin_request(request):
+            status = 503
+            if request.url.path.startswith("/api/"):
+                return JSONResponse(status_code=503, content={"detail": "服务器异常，请稍后再试"})
+            return HTMLResponse(status_code=503, content=STEALTH_503_HTML)
         response = await call_next(request)
         status = response.status_code
         return response
     finally:
-        await run_in_threadpool(log_request, client_ip(request), request.method, request.url.path, status,
+        await run_in_threadpool(log_request, req_ip, request.method, request.url.path, status,
                                 (time.perf_counter() - started) * 1000)
 
 # 注册 API 路由

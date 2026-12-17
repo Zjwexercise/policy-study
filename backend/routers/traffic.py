@@ -19,6 +19,60 @@ router = APIRouter(tags=['traffic'])
 PAGES = {'welcome': '首页', 'practice': '答题练习', 'wrong': '错题本', 'killed': '已斩题目',
          'notes': '考点笔记', 'workbooks': '题库中心', 'stats': '学习统计', 'admin': '管理后台', 'recall': '分析题助背', 'materials': '完整资料背诵', 'xiao8-essays': '肖八大题助背'}
 _last_cleanup = 0.0
+_ban_cache: dict[str, float] = {}
+_ban_cache_loaded = False
+
+
+def _ensure_ban_cache():
+    global _ban_cache_loaded
+    if _ban_cache_loaded:
+        return
+    try:
+        with closing(sqlite3.connect(database.DB_PATH, timeout=0.5)) as conn:
+            now = time.time()
+            rows = conn.execute('SELECT ip, banned_until FROM ip_temp_bans WHERE banned_until > ?', (now,)).fetchall()
+            _ban_cache.clear()
+            for r_ip, until in rows:
+                _ban_cache[r_ip] = float(until)
+            _ban_cache_loaded = True
+    except sqlite3.Error:
+        pass
+
+
+def is_ip_banned(ip: str) -> bool:
+    if not ip or ip == 'unknown':
+        return False
+    _ensure_ban_cache()
+    until = _ban_cache.get(ip)
+    if not until:
+        return False
+    if until <= time.time():
+        _ban_cache.pop(ip, None)
+        try:
+            with closing(sqlite3.connect(database.DB_PATH, timeout=0.25)) as conn, conn:
+                conn.execute('DELETE FROM ip_temp_bans WHERE ip = ?', (ip,))
+        except sqlite3.Error:
+            pass
+        return False
+    return True
+
+
+def is_admin_request(request: Request) -> bool:
+    auth_header = request.headers.get('authorization')
+    if not auth_header:
+        return False
+    parts = auth_header.split()
+    if len(parts) != 2 or parts[0].lower() != 'bearer':
+        return False
+    try:
+        with closing(sqlite3.connect(database.DB_PATH, timeout=0.25)) as conn:
+            row = conn.execute(
+                'SELECT u.role, u.is_active FROM user_tokens t JOIN users u ON t.user_id = u.id WHERE t.token = ?',
+                (parts[1],)
+            ).fetchone()
+            return bool(row and row[0] == 'admin' and row[1] == 1)
+    except sqlite3.Error:
+        return False
 
 
 def client_ip(request: Request) -> str:
@@ -41,6 +95,7 @@ def cleanup(conn, now):
     conn.execute('DELETE FROM site_page_views WHERE created_at < ?', (now - 30 * 86400,))
     conn.execute('DELETE FROM site_sessions WHERE last_seen < ?', (now - 30 * 86400,))
     conn.execute('DELETE FROM site_requests WHERE id < COALESCE((SELECT id FROM site_requests ORDER BY id DESC LIMIT 1 OFFSET 49999), 0)')
+    conn.execute('DELETE FROM ip_temp_bans WHERE banned_until <= ?', (now,))
     _last_cleanup = now
 
 
@@ -182,6 +237,92 @@ def traffic_dashboard(ip: Optional[str] = Query(None, max_length=64),
             item['source_type'] = '有已登录会话'
         else:
             item['source_type'] = '仅请求记录，身份未知'
+    # 清理过期封禁并汇总当前生效的临时限制 IP
+    conn.execute('DELETE FROM ip_temp_bans WHERE banned_until <= ?', (now,))
+    ban_rows = conn.execute('SELECT ip, banned_until FROM ip_temp_bans WHERE banned_until > ? ORDER BY banned_until DESC', (now,)).fetchall()
+    ban_map = {r['ip']: float(r['banned_until']) for r in ban_rows}
+    _ban_cache.clear()
+    _ban_cache.update(ban_map)
+    active_bans = [
+        {'ip': b_ip, 'banned_until': until, 'remaining_seconds': max(1, int(until - now))}
+        for b_ip, until in ban_map.items()
+    ]
+    for s in sessions:
+        s['is_banned'] = s['ip'] in ban_map
+        s['banned_until'] = ban_map.get(s['ip'])
+    for item in ip_activity:
+        item['is_banned'] = item['ip'] in ban_map
+        item['banned_until'] = ban_map.get(item['ip'])
     return {'overview': overview, 'sessions': sessions, 'requests': requests, 'top_pages': top_pages,
-            'ip_activity': ip_activity, 'visitor_type': visitor_type,
+            'ip_activity': ip_activity, 'active_bans': active_bans, 'visitor_type': visitor_type,
             'generated_at': now, 'online_window_seconds': 60, 'retention_days': {'requests': 7, 'sessions': 30}}
+
+
+class KickIpRequest(BaseModel):
+    ip: str = Field(..., min_length=3, max_length=64)
+    duration_seconds: int = Field(default=300, ge=30, le=86400)
+
+
+@router.post('/api/admin/traffic/kick-ip')
+def kick_ip_temporarily(
+    payload: KickIpRequest,
+    request: Request,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """强制指定 IP 下线并临时屏蔽指定时长（默认5分钟），对端仅显示服务器异常"""
+    try:
+        norm_ip = str(ipaddress.ip_address(payload.ip.strip()))
+    except ValueError:
+        raise HTTPException(status_code=422, detail='请输入有效的 IPv4 或 IPv6 地址')
+
+    if norm_ip == client_ip(request):
+        raise HTTPException(status_code=400, detail='不能对当前管理员自己的 IP 执行强制下线')
+
+    now = time.time()
+    banned_until = now + payload.duration_seconds
+    cursor = conn.cursor()
+    cursor.execute(
+        'INSERT OR REPLACE INTO ip_temp_bans (ip, banned_until, created_by, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)',
+        (norm_ip, banned_until, admin['id'])
+    )
+    # 同步吊销该 IP 关联的非管理员账号登录 Token，并将在线会话置为离线
+    cursor.execute("""
+        DELETE FROM user_tokens
+        WHERE user_id IN (
+            SELECT DISTINCT s.user_id
+            FROM site_sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.ip = ? AND s.user_id IS NOT NULL AND COALESCE(u.role, 'user') != 'admin'
+        )
+    """, (norm_ip,))
+    cursor.execute('UPDATE site_sessions SET visible = 0 WHERE ip = ?', (norm_ip,))
+    conn.commit()
+
+    _ensure_ban_cache()
+    _ban_cache[norm_ip] = banned_until
+    return {
+        'success': True,
+        'ip': norm_ip,
+        'banned_until': banned_until,
+        'duration_seconds': payload.duration_seconds,
+        'message': f'已强制下线 {norm_ip}（限制 {payload.duration_seconds // 60} 分钟）'
+    }
+
+
+@router.delete('/api/admin/traffic/kick-ip')
+def unban_ip(
+    ip: str = Query(..., min_length=3, max_length=64),
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """提前解除对指定 IP 的临时下线限制"""
+    try:
+        norm_ip = str(ipaddress.ip_address(ip.strip()))
+    except ValueError:
+        raise HTTPException(status_code=422, detail='请输入有效的 IPv4 或 IPv6 地址')
+
+    conn.execute('DELETE FROM ip_temp_bans WHERE ip = ?', (norm_ip,))
+    conn.commit()
+    _ban_cache.pop(norm_ip, None)
+    return {'success': True, 'ip': norm_ip, 'message': f'已解除 {norm_ip} 的限制'}

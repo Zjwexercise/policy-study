@@ -24,13 +24,28 @@ function notifyUserAction() {
   }
 }
 
+function checkServerUnavailable(res) {
+  if (res && res.status === 503) {
+    try {
+      window.dispatchEvent(new CustomEvent('policy-server-error'));
+    } catch (e) {}
+    return true;
+  }
+  return false;
+}
+
 async function detectMode() {
   if (isOfflineMode !== null) return isOfflineMode;
   try {
     const res = await fetch(`${API_BASE}/workbooks`, { 
       method: 'GET',
+      headers: getAuthHeaders(),
       signal: AbortSignal.timeout ? AbortSignal.timeout(1200) : undefined 
     });
+    if (checkServerUnavailable(res)) {
+      isOfflineMode = false;
+      return false;
+    }
     isOfflineMode = !res.ok;
   } catch (e) {
     isOfflineMode = true;
@@ -290,6 +305,7 @@ export const api = {
             user_answer: userAnswer
           })
         });
+        checkServerUnavailable(res);
         if (res.ok) {
           result = await res.json();
         }
@@ -717,6 +733,31 @@ export const api = {
       throw failure;
     }
     return res.json();
+  },
+
+  async kickIp(ip, durationSeconds = 300) {
+    const res = await fetch(`${API_BASE}/admin/traffic/kick-ip`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ ip, duration_seconds: durationSeconds })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || '强制下线失败');
+    }
+    return data;
+  },
+
+  async unbanIp(ip) {
+    const res = await fetch(`${API_BASE}/admin/traffic/kick-ip?ip=${encodeURIComponent(ip)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || '解除限制失败');
+    }
+    return data;
   },
 
   async getAdminStats() {

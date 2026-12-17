@@ -200,6 +200,12 @@ def init_db():
             duration_ms REAL NOT NULL,
             created_at REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS ip_temp_bans (
+            ip TEXT PRIMARY KEY,
+            banned_until REAL NOT NULL,
+            created_by INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE INDEX IF NOT EXISTS idx_site_requests_date ON site_requests(created_at);
         CREATE INDEX IF NOT EXISTS idx_site_requests_ip ON site_requests(ip, created_at);
     """)

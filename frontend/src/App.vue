@@ -71,6 +71,13 @@ const handleHashChange = () => {
 const workbooks = ref([]);
 const activeWorkbookId = ref(localStorage.getItem('policy_active_wb_id') || 'all'); // 记忆用户最后打开的练习册
 const showMobileQr = ref(false);
+const serverUnavailable = ref(false);
+const handleServerError = () => {
+  serverUnavailable.value = true;
+};
+const reloadPage = () => {
+  window.location.reload();
+};
 const showSyncModal = ref(false);
 const showLoginModal = ref(false);
 const practiceInitialStatus = ref('all');
@@ -138,6 +145,7 @@ onMounted(() => {
   visitorTracker = startVisitorTracking({ getPage: () => currentTab.value, getToken: () => auth.authToken.value, getBase: () => auth.getEffectiveApiBase() });
   loadWorkbooks();
   window.addEventListener('hashchange', handleHashChange);
+  window.addEventListener('policy-server-error', handleServerError);
   auth.initAuth().then(() => {
     loadWorkbooks();
   });
@@ -175,12 +183,23 @@ onUnmounted(() => {
   visitorTracker?.stop();
   if (timerInterval) clearInterval(timerInterval);
   window.removeEventListener('hashchange', handleHashChange);
+  window.removeEventListener('policy-server-error', handleServerError);
   flushStudyTime();
 });
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col selection:bg-rose-500 selection:text-white transition-colors duration-200">
+  <div v-if="serverUnavailable" class="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+    <div class="bg-white border border-slate-200 rounded-2xl p-8 max-w-sm w-full text-center shadow-sm space-y-3">
+      <div class="text-4xl font-extrabold text-slate-500">503</div>
+      <h1 class="text-lg font-bold text-slate-900">服务器异常</h1>
+      <p class="text-xs text-slate-500 leading-relaxed">当前服务响应异常，请稍后刷新页面重试。</p>
+      <button @click="reloadPage" class="mt-2 px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl cursor-pointer transition">
+        重新加载
+      </button>
+    </div>
+  </div>
+  <div v-else class="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col selection:bg-rose-500 selection:text-white transition-colors duration-200">
     <!-- Header Navigation: 仅在进入具体学习板块时显示完整工具栏与练习册下拉 -->
     <HeaderNav 
       v-if="currentTab !== 'welcome'"

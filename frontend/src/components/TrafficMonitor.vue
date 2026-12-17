@@ -10,12 +10,52 @@ const ipInput = ref('');
 const appliedIp = ref('');
 const tab = ref('sessions');
 const visitorType = ref('guest');
+const actionMsg = ref('');
+const kickingIp = ref('');
 let timer;
 let controller;
 let stopped = false;
 const overview = computed(() => data.value?.overview || {});
 const metrics = [ ['online_sessions','在线会话'], ['today_sessions','今日访问会话'], ['today_ips','今日独立IP'], ['today_page_views','今日页面浏览'], ['today_requests','今日服务请求'], ['today_errors','今日错误响应'] ];
 const formatTime = value => value ? new Date(value * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '—';
+const formatRemain = sec => {
+  const s = Math.max(0, Number(sec || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}分${r}秒` : `${r}秒`;
+};
+async function kickTargetIp(ip) {
+  const target = (ip || '').trim();
+  if (!target || kickingIp.value) return;
+  kickingIp.value = target;
+  actionMsg.value = '';
+  error.value = '';
+  try {
+    const res = await api.kickIp(target, 300);
+    actionMsg.value = res.message || `已强制下线 ${target}（5分钟）`;
+    await refresh();
+  } catch (e) {
+    error.value = e.message || '强制下线失败';
+  } finally {
+    kickingIp.value = '';
+  }
+}
+async function unbanTargetIp(ip) {
+  const target = (ip || '').trim();
+  if (!target || kickingIp.value) return;
+  kickingIp.value = target;
+  actionMsg.value = '';
+  error.value = '';
+  try {
+    const res = await api.unbanIp(target);
+    actionMsg.value = res.message || `已解除 ${target} 限制`;
+    await refresh();
+  } catch (e) {
+    error.value = e.message || '解除失败';
+  } finally {
+    kickingIp.value = '';
+  }
+}
 async function refresh() {
   if (busy.value || stopped) return;
   busy.value = true;
@@ -50,9 +90,21 @@ onUnmounted(() => { stopped = true; clearInterval(timer); controller?.abort(); d
       <div class="flex items-center gap-3 text-xs text-slate-600"><label class="flex items-center gap-1.5"><input type="checkbox" v-model="autoRefresh">每5秒刷新</label><button @click="refresh" :disabled="busy" aria-label="刷新访问统计" class="p-2 bg-slate-100 rounded-lg cursor-pointer disabled:opacity-40"><RefreshCw class="w-4 h-4" :class="{ 'animate-spin': busy }" /></button></div>
     </div>
     <p v-if="error" role="alert" class="p-3 rounded-xl bg-rose-50 text-rose-700 text-sm">{{ error }}</p>
+    <p v-if="actionMsg" class="p-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs">{{ actionMsg }}</p>
+    <div v-if="data?.active_bans?.length" class="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+      <p class="text-xs font-semibold text-amber-900">当前已强制下线 / 临时屏蔽中的 IP（对方页面仅显示“服务器异常”）：</p>
+      <div class="flex flex-wrap gap-2">
+        <span v-for="ban in data.active_bans" :key="ban.ip" class="inline-flex items-center gap-2 px-2.5 py-1 bg-white border border-amber-200 rounded-lg text-xs text-slate-700">
+          <span class="font-mono font-semibold">{{ ban.ip }}</span>
+          <span class="text-amber-700">剩余 {{ formatRemain(ban.remaining_seconds) }}</span>
+          <button type="button" @click="unbanTargetIp(ban.ip)" :disabled="kickingIp === ban.ip" class="text-rose-600 hover:underline font-semibold cursor-pointer disabled:opacity-40">解除</button>
+        </span>
+      </div>
+    </div>
     <form @submit.prevent="search" class="flex flex-wrap gap-2 items-center">
       <input v-model="ipInput" aria-label="筛选访问IP" placeholder="输入完整IPv4或IPv6地址" class="border border-slate-200 rounded-xl px-3 py-2 text-sm flex-1 min-w-0">
       <button type="submit" :disabled="busy" class="px-3 py-2 bg-slate-900 text-white rounded-xl text-xs cursor-pointer disabled:opacity-40"><Search class="inline w-3.5 h-3.5" /> 按IP筛选</button>
+      <button v-if="ipInput.trim()" type="button" @click="kickTargetIp(ipInput)" :disabled="!!kickingIp" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-medium cursor-pointer disabled:opacity-40">强制下线 (5分钟)</button>
       <button v-if="appliedIp" type="button" @click="clearFilter" :disabled="busy" class="text-xs underline text-slate-500 cursor-pointer">查看全部</button>
     </form>
     <p v-if="appliedIp" class="text-xs text-slate-500">当前统计范围：{{ appliedIp }}</p>
@@ -67,12 +119,12 @@ onUnmounted(() => { stopped = true; clearInterval(timer); controller?.abort(); d
     <p v-if="tab === 'ips'" class="text-xs text-slate-500">汇总最近7天有活动的IP，最多显示100个。没有页面心跳的来源也会显示；仅请求记录无法确定是否真人、是否登录，不计为游客会话。</p>
     <div class="overflow-x-auto max-h-[460px] overflow-y-auto border border-slate-100 rounded-xl">
       <table v-if="tab === 'sessions'" class="w-full text-xs text-left whitespace-nowrap">
-        <thead class="bg-slate-50 text-slate-500 sticky top-0"><tr><th class="p-3">状态</th><th class="p-3">访问IP</th><th class="p-3">账号 / 访客</th><th class="p-3">最近页面</th><th class="p-3">浏览器 / 设备</th><th class="p-3">最近活动（北京时间）</th><th class="p-3">首次活动</th></tr></thead>
-        <tbody class="text-slate-700"><tr v-for="session in data?.sessions || []" :key="session.visitor" class="border-t border-slate-100"><td class="p-3"><span :class="session.online ? 'text-emerald-700' : 'text-slate-400'">{{ session.online ? '● 在线' : session.visible ? '超时/离开' : '页面在后台' }}</span></td><td class="p-3 font-mono">{{ session.ip }}</td><td class="p-3">{{ session.authenticated ? (session.username ? `${session.nickname || session.username}（${session.username}）` : '原登录账号已移除') : `游客 ${session.visitor}` }}</td><td class="p-3">{{ session.page_name }}</td><td class="p-3">{{ session.browser }} / {{ session.device }}</td><td class="p-3">{{ formatTime(session.last_seen) }}</td><td class="p-3">{{ formatTime(session.first_seen) }}</td></tr><tr v-if="data && !data.sessions.length"><td colspan="7" class="p-6 text-center text-slate-400">{{ visitorType === 'guest' ? '暂无游客页面会话；可切换“所有来源IP”查看未上报在线状态的访问。' : '当前筛选下暂无会话。' }}</td></tr></tbody>
+        <thead class="bg-slate-50 text-slate-500 sticky top-0"><tr><th class="p-3">状态</th><th class="p-3">访问IP</th><th class="p-3">账号 / 访客</th><th class="p-3">最近页面</th><th class="p-3">浏览器 / 设备</th><th class="p-3">最近活动（北京时间）</th><th class="p-3">首次活动</th><th class="p-3">操作</th></tr></thead>
+        <tbody class="text-slate-700"><tr v-for="session in data?.sessions || []" :key="session.visitor" class="border-t border-slate-100"><td class="p-3"><span :class="session.is_banned ? 'text-rose-600 font-semibold' : session.online ? 'text-emerald-700' : 'text-slate-400'">{{ session.is_banned ? '● 已限制' : session.online ? '● 在线' : session.visible ? '超时/离开' : '页面在后台' }}</span></td><td class="p-3 font-mono">{{ session.ip }}</td><td class="p-3">{{ session.authenticated ? (session.username ? `${session.nickname || session.username}（${session.username}）` : '原登录账号已移除') : `游客 ${session.visitor}` }}</td><td class="p-3">{{ session.page_name }}</td><td class="p-3">{{ session.browser }} / {{ session.device }}</td><td class="p-3">{{ formatTime(session.last_seen) }}</td><td class="p-3">{{ formatTime(session.first_seen) }}</td><td class="p-3"><button v-if="session.is_banned" type="button" @click="unbanTargetIp(session.ip)" :disabled="kickingIp === session.ip" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer disabled:opacity-40">解除</button><button v-else type="button" @click="kickTargetIp(session.ip)" :disabled="kickingIp === session.ip" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-medium cursor-pointer disabled:opacity-40">强制下线 (5分钟)</button></td></tr><tr v-if="data && !data.sessions.length"><td colspan="8" class="p-6 text-center text-slate-400">{{ visitorType === 'guest' ? '暂无游客页面会话；可切换“所有来源IP”查看未上报在线状态的访问。' : '当前筛选下暂无会话。' }}</td></tr></tbody>
       </table>
       <table v-else-if="tab === 'ips'" class="w-full text-xs text-left whitespace-nowrap">
-        <thead class="bg-slate-50 text-slate-500 sticky top-0"><tr><th class="p-3">来源IP</th><th class="p-3">识别情况</th><th class="p-3">游客 / 登录会话</th><th class="p-3">页面浏览</th><th class="p-3">服务请求</th><th class="p-3">最近活动（北京时间）</th><th class="p-3">首次记录</th></tr></thead>
-        <tbody class="text-slate-700"><tr v-for="item in data?.ip_activity || []" :key="item.ip" class="border-t border-slate-100"><td class="p-3 font-mono">{{ item.ip }}</td><td class="p-3">{{ item.source_type }}</td><td class="p-3">{{ item.guest_sessions }} / {{ item.account_sessions }}</td><td class="p-3">{{ item.page_views }}</td><td class="p-3">{{ item.requests }}</td><td class="p-3">{{ formatTime(item.last_seen) }}</td><td class="p-3">{{ formatTime(item.first_seen) }}</td></tr><tr v-if="data && !data.ip_activity?.length"><td colspan="7" class="p-6 text-center text-slate-400">当前范围暂无来源IP记录。</td></tr></tbody>
+        <thead class="bg-slate-50 text-slate-500 sticky top-0"><tr><th class="p-3">来源IP</th><th class="p-3">识别情况</th><th class="p-3">游客 / 登录会话</th><th class="p-3">页面浏览</th><th class="p-3">服务请求</th><th class="p-3">最近活动（北京时间）</th><th class="p-3">首次记录</th><th class="p-3">操作</th></tr></thead>
+        <tbody class="text-slate-700"><tr v-for="item in data?.ip_activity || []" :key="item.ip" class="border-t border-slate-100"><td class="p-3 font-mono">{{ item.ip }}</td><td class="p-3">{{ item.source_type }}</td><td class="p-3">{{ item.guest_sessions }} / {{ item.account_sessions }}</td><td class="p-3">{{ item.page_views }}</td><td class="p-3">{{ item.requests }}</td><td class="p-3">{{ formatTime(item.last_seen) }}</td><td class="p-3">{{ formatTime(item.first_seen) }}</td><td class="p-3"><button v-if="item.is_banned" type="button" @click="unbanTargetIp(item.ip)" :disabled="kickingIp === item.ip" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer disabled:opacity-40">解除</button><button v-else type="button" @click="kickTargetIp(item.ip)" :disabled="kickingIp === item.ip" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-medium cursor-pointer disabled:opacity-40">强制下线 (5分钟)</button></td></tr><tr v-if="data && !data.ip_activity?.length"><td colspan="8" class="p-6 text-center text-slate-400">当前范围暂无来源IP记录。</td></tr></tbody>
       </table>
       <table v-else class="w-full text-xs text-left whitespace-nowrap">
         <thead class="bg-slate-50 text-slate-500 sticky top-0"><tr><th class="p-3">时间（北京时间）</th><th class="p-3">IP</th><th class="p-3">方法</th><th class="p-3">请求路径</th><th class="p-3">状态</th><th class="p-3">耗时</th></tr></thead>
