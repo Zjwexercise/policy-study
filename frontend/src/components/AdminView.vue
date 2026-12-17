@@ -66,10 +66,10 @@ const baseUrl = import.meta.env.BASE_URL;
 const prankGallery = [
   { key: 'fat-fish', label: '🐟 大肥鱼（可爱）', img: `${baseUrl}fat-fish.png` },
   { key: 'anime-ninja', label: '⚡ 动漫忍者（佐助风）', img: `${baseUrl}anime-ninja.png` },
-  { key: 'spooky-ghost', label: '👻 午夜鬼影（恐怖渐变）', img: `${baseUrl}spooky-ghost.png` },
-  { key: 'spooky-eyes', label: '👁️ 暗黑凝视（恐怖渐变）', img: `${baseUrl}spooky-eyes.png` },
-  { key: 'spooky-shadow', label: '🕯️ 门缝暗影（恐怖渐变）', img: `${baseUrl}spooky-shadow.png` },
-  { key: 'spooky-smile', label: '🤡 深夜诡笑（恐怖渐变）', img: `${baseUrl}spooky-smile.png` }
+  { key: 'spooky-ghost', label: '👻 午夜鬼影（高能恐怖）', img: `${baseUrl}spooky-ghost.png` },
+  { key: 'spooky-eyes', label: '👁️ 桌底窥视（高能恐怖）', img: `${baseUrl}spooky-eyes.png` },
+  { key: 'spooky-shadow', label: '🎎 死寂人偶（高能恐怖）', img: `${baseUrl}spooky-shadow.png` },
+  { key: 'spooky-smile', label: '🤡 贴脸小丑（高能恐怖）', img: `${baseUrl}spooky-smile.png` }
 ];
 const spookyKeys = ['spooky-ghost', 'spooky-eyes', 'spooky-shadow', 'spooky-smile'];
 const announcements = ref([]);
@@ -267,14 +267,14 @@ const fillFatFishPrank = (imgKey = 'random') => {
   }
   annImageKey.value = picked;
   if (picked === 'spooky-eyes') {
-    annTitle.value = '👁️ 暗黑凝视 · 你在摸鱼吗？';
-    annContent.value = '黑暗里有双眼睛一直盯着你……快回去刷政治选择题！';
+    annTitle.value = '👁️ 桌底窥视 · 别回头';
+    annContent.value = '有人正扒在桌边盯着你刷题……点击右上角 ✕ 关闭';
   } else if (picked === 'spooky-shadow') {
-    annTitle.value = '🕯️ 门缝暗影 · 别回头';
-    annContent.value = '门缝外面有人看着你刷题呢，点击右上角 ✕ 赶紧继续学习！';
+    annTitle.value = '🎎 死寂人偶 · 盯住你了';
+    annContent.value = '别走神……专心回去刷政治选择题！';
   } else if (picked === 'spooky-smile') {
-    annTitle.value = '🤡 深夜诡笑 · 抓到你了';
-    annContent.value = '嘿嘿嘿……抓到你在摸鱼了，还不快回去刷肖四？';
+    annTitle.value = '🤡 贴脸小丑 · 抓到你了';
+    annContent.value = '嘿嘿嘿……抓到你分心了，快回去刷肖四！';
   } else if (picked === 'spooky-ghost') {
     annTitle.value = '👻 午夜突击检查！';
     annContent.value = '嘘……别回头，快专心回去刷政治选择题！';
