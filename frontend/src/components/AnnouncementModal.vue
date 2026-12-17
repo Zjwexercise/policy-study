@@ -124,48 +124,53 @@ onUnmounted(() => setPageLock(false));
       @wheel.prevent
       @touchmove.self.prevent
     >
-      <!-- 搞怪 / 动漫 / 恐怖突脸模式 -->
+      <!-- 搞怪 / 动漫 / 恐怖：真·全屏占满屏幕突脸模式 -->
       <div
         v-if="isPrank"
-        class="rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden select-text text-center p-5 space-y-4 relative"
-        :class="prankTheme.cardCls"
+        class="fixed inset-0 w-screen h-screen overflow-hidden select-text bg-black"
+        :class="announcement.image_key === 'spooky-ghost' ? 'spooky-pop' : 'fat-fish-pop'"
         @click.stop
       >
-        <div class="flex items-center justify-center gap-1.5">
-          <span class="px-2.5 py-0.5 text-[11px] font-extrabold rounded-full shadow-2xs" :class="prankTheme.badgeCls">
-            {{ prankTheme.badge }}
-          </span>
-          <span v-if="preview" class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-white">
-            预览模式
-          </span>
-        </div>
+        <!-- 全屏铺满突脸大图 -->
+        <img
+          :src="prankTheme.img"
+          alt="突脸图片"
+          class="absolute inset-0 w-full h-full object-cover object-center"
+          :class="prankTheme.imgCls"
+        />
 
-        <div class="relative mx-auto w-60 h-60 sm:w-64 sm:h-64 rounded-3xl overflow-hidden border-4 shadow-xl" :class="prankTheme.imgWrapCls">
-          <img
-            :src="prankTheme.img"
-            alt="突脸图片"
-            class="w-full h-full object-cover"
-            :class="prankTheme.imgCls"
-          />
-        </div>
+        <!-- 上下轻微暗角渐变，保证文案和按钮清晰可见 -->
+        <div class="absolute inset-0 bg-linear-to-b from-black/65 via-transparent to-black/80 pointer-events-none"></div>
 
-        <div class="space-y-1.5">
-          <h3 class="text-lg font-black tracking-tight" :class="prankTheme.titleCls">
+        <!-- 顶部悬浮标题 -->
+        <div class="relative z-10 pt-8 sm:pt-10 px-5 text-center space-y-2">
+          <div class="flex items-center justify-center gap-2">
+            <span class="px-3 py-1 text-xs font-extrabold rounded-full shadow-lg" :class="prankTheme.badgeCls">
+              {{ prankTheme.badge }}
+            </span>
+            <span v-if="preview" class="px-2.5 py-1 text-[11px] font-bold rounded-full bg-black/60 text-white border border-white/20">
+              预览模式
+            </span>
+          </div>
+          <h3 class="text-2xl sm:text-3xl font-black text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.85)] tracking-tight">
             {{ announcement.title || '⚡ 突脸突击检查！' }}
           </h3>
-          <p class="text-sm leading-relaxed whitespace-pre-wrap break-words rounded-2xl p-3 border shadow-2xs max-h-36 overflow-y-auto overscroll-contain" :class="prankTheme.bodyCls">
-            {{ announcement.content }}
-          </p>
         </div>
 
-        <button
-          type="button"
-          @click="emit('close')"
-          class="w-full py-3 px-5 text-sm font-extrabold rounded-2xl shadow-lg active:scale-95 transition cursor-pointer"
-          :class="prankTheme.btnCls"
-        >
-          {{ prankTheme.btnText }}
-        </button>
+        <!-- 底部悬浮文案与关闭按钮 -->
+        <div class="absolute bottom-6 sm:bottom-10 inset-x-0 z-10 px-5 flex flex-col items-center gap-3">
+          <p class="max-w-md w-full text-center text-sm sm:text-base font-semibold text-white leading-relaxed whitespace-pre-wrap break-words bg-black/55 backdrop-blur-md rounded-2xl px-4 py-3 border border-white/20 shadow-2xl max-h-36 overflow-y-auto overscroll-contain">
+            {{ announcement.content }}
+          </p>
+          <button
+            type="button"
+            @click="emit('close')"
+            class="max-w-md w-full py-3.5 px-6 text-sm sm:text-base font-extrabold rounded-2xl shadow-2xl active:scale-95 transition cursor-pointer border border-white/25"
+            :class="prankTheme.btnCls"
+          >
+            {{ prankTheme.btnText }}
+          </button>
+        </div>
       </div>
 
       <!-- 标准公告弹窗模式 -->
