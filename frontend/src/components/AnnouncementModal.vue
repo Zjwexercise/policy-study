@@ -1,6 +1,7 @@
 <script setup>
-import { computed, watch, onUnmounted } from 'vue';
+import { computed, watch, onMounted, onUnmounted } from 'vue';
 import { Bell, AlertTriangle, Megaphone, X } from 'lucide-vue-next';
+import { initSpookyAudioUnlock, playSpookySound, stopSpookyAudio } from '../utils/spookyAudio';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -124,48 +125,27 @@ const setPageLock = (locked) => {
   }
 };
 
-// 恐怖模式叠加 Web Audio 低频不协和音效（用户在刷题点击后浏览器已解锁音频）
-const playSpookySting = () => {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.001, now);
-    master.gain.exponentialRampToValueAtTime(0.32, now + 0.55);
-    master.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
-    master.connect(ctx.destination);
-
-    // 不协和低频嗡鸣 + 尖锐金属高频
-    [55, 58.3, 466.16, 493.88].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      osc.type = i < 2 ? 'sawtooth' : 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * (i < 2 ? 0.85 : 1.06), now + 2.1);
-      const g = ctx.createGain();
-      g.gain.value = i < 2 ? 0.35 : 0.14;
-      osc.connect(g);
-      g.connect(master);
-      osc.start(now);
-      osc.stop(now + 2.25);
-    });
-    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 2500);
-  } catch (e) {}
-};
+onMounted(() => {
+  initSpookyAudioUnlock();
+});
 
 watch(
   () => Boolean(props.show && props.announcement),
   (active) => {
     setPageLock(active);
     if (active && isPrank.value && isSpooky.value) {
-      playSpookySting();
+      playSpookySound(props.announcement?.image_key || 'spooky-ghost');
+    } else {
+      stopSpookyAudio();
     }
   },
   { immediate: true }
 );
 
-onUnmounted(() => setPageLock(false));
+onUnmounted(() => {
+  setPageLock(false);
+  stopSpookyAudio();
+});
 </script>
 
 <template>
