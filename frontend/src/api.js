@@ -773,6 +773,61 @@ export const api = {
     return data;
   },
 
+  async getActiveAnnouncement() {
+    if (await detectMode()) return null;
+    try {
+      const res = await fetch(`${API_BASE}/system/announcement`, {
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.announcement || null;
+    } catch {
+      return null;
+    }
+  },
+
+  async getAdminAnnouncements() {
+    const res = await fetch(`${API_BASE}/admin/announcements`, {
+      headers: getAuthHeaders({ 'Accept': 'application/json' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '获取公告列表失败');
+    return data;
+  },
+
+  async createAdminAnnouncement(payload) {
+    const res = await fetch(`${API_BASE}/admin/announcements`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '发布公告失败');
+    return data;
+  },
+
+  async updateAdminAnnouncement(annId, payload) {
+    const res = await fetch(`${API_BASE}/admin/announcements/${annId}`, {
+      method: 'PUT',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '更新公告失败');
+    return data;
+  },
+
+  async deleteAdminAnnouncement(annId) {
+    const res = await fetch(`${API_BASE}/admin/announcements/${annId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '删除公告失败');
+    return data;
+  },
+
   async getAdminStats() {
     const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/stats`, {

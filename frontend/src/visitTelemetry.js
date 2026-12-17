@@ -14,9 +14,17 @@ export function startVisitorTracking({ getPage, getToken, getBase }) {
     fetch(`${base}/api/visit/pulse`, {
       method: 'POST', headers, keepalive: true,
       body: JSON.stringify({ session_id: session, view_id: viewId, page: getPage()==='xiao4-essays'?'materials':getPage(), visible: !forceHidden && document.visibilityState === 'visible' })
-    }).then(res => {
-      if (res && res.status === 503) {
+    }).then(async res => {
+      if (!res) return;
+      if (res.status === 503) {
         window.dispatchEvent(new CustomEvent('policy-server-error'));
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.announcement) {
+          window.dispatchEvent(new CustomEvent('policy-announcement', { detail: data.announcement }));
+        }
       }
     }).catch(() => {});
   }

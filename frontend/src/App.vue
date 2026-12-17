@@ -15,6 +15,7 @@ import MobileQrModal from './components/MobileQrModal.vue';
 import SyncModal from './components/SyncModal.vue';
 import LoginModal from './components/LoginModal.vue';
 import AdminView from './components/AdminView.vue';
+import AnnouncementModal from './components/AnnouncementModal.vue';
 import { auth } from './auth';
 import { startVisitorTracking } from './visitTelemetry.js';
 let visitorTracker = null;
@@ -72,11 +73,38 @@ const workbooks = ref([]);
 const activeWorkbookId = ref(localStorage.getItem('policy_active_wb_id') || 'all'); // 记忆用户最后打开的练习册
 const showMobileQr = ref(false);
 const serverUnavailable = ref(false);
+const activeAnnouncement = ref(null);
+const showAnnouncement = ref(false);
 const handleServerError = () => {
   serverUnavailable.value = true;
 };
 const reloadPage = () => {
   window.location.reload();
+};
+const presentAnnouncement = (ann) => {
+  if (!ann || !ann.id || !ann.content) return;
+  const ver = `${ann.id}:${ann.updated_at || ''}`;
+  try {
+    if (localStorage.getItem('policy_dismissed_ann_ver') === ver) return;
+  } catch (e) {}
+  activeAnnouncement.value = ann;
+  showAnnouncement.value = true;
+};
+const dismissAnnouncement = () => {
+  if (activeAnnouncement.value) {
+    const ver = `${activeAnnouncement.value.id}:${activeAnnouncement.value.updated_at || ''}`;
+    try { localStorage.setItem('policy_dismissed_ann_ver', ver); } catch (e) {}
+  }
+  showAnnouncement.value = false;
+};
+const handleAnnouncementEvent = (evt) => {
+  if (evt && evt.detail) presentAnnouncement(evt.detail);
+};
+const checkAnnouncement = async () => {
+  try {
+    const ann = await api.getActiveAnnouncement();
+    if (ann) presentAnnouncement(ann);
+  } catch (e) {}
 };
 const showSyncModal = ref(false);
 const showLoginModal = ref(false);
@@ -85,6 +113,7 @@ const practiceInitialRedo = ref(false);
 
 const handleLoginSuccess = () => {
   loadWorkbooks();
+  checkAnnouncement();
 };
 
 const loadWorkbooks = async () => {
@@ -146,8 +175,10 @@ onMounted(() => {
   loadWorkbooks();
   window.addEventListener('hashchange', handleHashChange);
   window.addEventListener('policy-server-error', handleServerError);
+  window.addEventListener('policy-announcement', handleAnnouncementEvent);
   auth.initAuth().then(() => {
     loadWorkbooks();
+    checkAnnouncement();
   });
 
   // 监听用户活跃交互
@@ -184,6 +215,7 @@ onUnmounted(() => {
   if (timerInterval) clearInterval(timerInterval);
   window.removeEventListener('hashchange', handleHashChange);
   window.removeEventListener('policy-server-error', handleServerError);
+  window.removeEventListener('policy-announcement', handleAnnouncementEvent);
   flushStudyTime();
 });
 </script>
@@ -308,6 +340,13 @@ onUnmounted(() => {
       @close="showLoginModal = false"
       @login-success="handleLoginSuccess"
       @open-admin="currentTab = 'admin'"
+    />
+
+    <!-- Global Announcement Popup Modal -->
+    <AnnouncementModal
+      :show="showAnnouncement"
+      :announcement="activeAnnouncement"
+      @close="dismissAnnouncement"
     />
   </div>
 </template>

@@ -1,14 +1,68 @@
 import socket
 import io
 import base64
+import sqlite3
+from typing import Optional
 try:
     import qrcode
 except ImportError:
     qrcode = None
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from database import get_db
+from routers.auth import get_optional_user_from_header
 
 router = APIRouter(prefix="/api/system", tags=["system"])
+
+
+def get_latest_active_announcement(conn: sqlite3.Connection, current_user: Optional[dict]) -> Optional[dict]:
+    """获取当前访问者匹配的最近一条生效公告（管理员默认不自弹，除非定向发给自己）"""
+    uid = current_user["id"] if current_user else None
+    is_admin = bool(current_user and current_user.get("role") == "admin")
+    cursor = conn.cursor()
+    rows = cursor.execute("""
+        SELECT id, title, content, level, target_scope, created_at, updated_at
+        FROM site_announcements
+        WHERE is_active = 1
+        ORDER BY updated_at DESC, id DESC
+        LIMIT 20
+    """).fetchall()
+
+    for r in rows:
+        scope = (r["target_scope"] or "all").strip()
+        if scope.startswith("user:"):
+            try:
+                target_uid = int(scope.split(":", 1)[1])
+            except ValueError:
+                continue
+            if uid != target_uid:
+                continue
+        elif scope == "logged_in":
+            if not uid or is_admin:
+                continue
+        else:
+            # scope == 'all' -> 所有其他用户（含游客），管理员在后台自带预览按钮不重复弹窗打扰
+            if is_admin:
+                continue
+
+        return {
+            "id": r["id"],
+            "title": r["title"],
+            "content": r["content"],
+            "level": r["level"] or "info",
+            "target_scope": scope,
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+    return None
+
+
+@router.get("/announcement")
+def get_active_announcement(
+    current_user: Optional[dict] = Depends(get_optional_user_from_header),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    return {"announcement": get_latest_active_announcement(conn, current_user)}
 
 def get_lan_ip():
     """获取本机真实物理局域网 IPv4 地址（排除 TUN、VMware、VirtualBox 等虚拟网卡）"""

@@ -206,6 +206,17 @@ def init_db():
             created_by INTEGER,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS site_announcements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL DEFAULT '系统公告',
+            content TEXT NOT NULL,
+            level TEXT NOT NULL DEFAULT 'info',
+            target_scope TEXT NOT NULL DEFAULT 'all',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE INDEX IF NOT EXISTS idx_site_requests_date ON site_requests(created_at);
         CREATE INDEX IF NOT EXISTS idx_site_requests_ip ON site_requests(ip, created_at);
     """)

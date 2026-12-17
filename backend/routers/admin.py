@@ -81,6 +81,13 @@ class UpdateSettingsRequest(BaseModel):
     invite_code_enabled: bool = Field(..., description="是否强制验证注册邀请码")
     invite_code: str = Field(..., min_length=2, max_length=64, description="注册邀请专属口令")
 
+class AnnouncementRequest(BaseModel):
+    title: str = Field(default="系统公告", min_length=1, max_length=80)
+    content: str = Field(..., min_length=1, max_length=2000)
+    level: str = Field(default="info", pattern="^(info|warning|urgent)$")
+    target_scope: str = Field(default="all", max_length=40)
+    is_active: bool = Field(default=True)
+
 @router.get("/stats")
 def get_admin_stats(
     admin: dict = Depends(get_current_admin),
@@ -368,3 +375,114 @@ def update_system_settings(
             "invite_code": clean_code
         }
     }
+
+
+def _normalize_scope(scope: str) -> str:
+    s = (scope or "all").strip()
+    if s in ("all", "logged_in"):
+        return s
+    if s.startswith("user:") and s[5:].isdigit():
+        return s
+    return "all"
+
+
+@router.get("/announcements")
+def list_announcements(
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    rows = conn.execute("""
+        SELECT id, title, content, level, target_scope, is_active, created_at, updated_at
+        FROM site_announcements
+        ORDER BY updated_at DESC, id DESC
+        LIMIT 30
+    """).fetchall()
+    return {
+        "success": True,
+        "announcements": [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "content": r["content"],
+                "level": r["level"] or "info",
+                "target_scope": r["target_scope"] or "all",
+                "is_active": bool(r["is_active"]),
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/announcements")
+def create_announcement(
+    req: AnnouncementRequest,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    title = req.title.strip() or "系统公告"
+    content = req.content.strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="公告内容不能为空")
+    scope = _normalize_scope(req.target_scope)
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO site_announcements (title, content, level, target_scope, is_active, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    """, (title, content, req.level, scope, 1 if req.is_active else 0, admin["id"]))
+    ann_id = cursor.lastrowid
+    conn.commit()
+    row = cursor.execute(
+        "SELECT id, title, content, level, target_scope, is_active, created_at, updated_at FROM site_announcements WHERE id = ?",
+        (ann_id,)
+    ).fetchone()
+    return {
+        "success": True,
+        "message": "公告已发布，在线用户将在几秒内自动收到弹窗！",
+        "announcement": {
+            "id": row["id"],
+            "title": row["title"],
+            "content": row["content"],
+            "level": row["level"],
+            "target_scope": row["target_scope"],
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        },
+    }
+
+
+@router.put("/announcements/{ann_id}")
+def update_announcement(
+    ann_id: int,
+    req: AnnouncementRequest,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    cursor = conn.cursor()
+    if not cursor.execute("SELECT id FROM site_announcements WHERE id = ?", (ann_id,)).fetchone():
+        raise HTTPException(status_code=404, detail="公告不存在")
+    title = req.title.strip() or "系统公告"
+    content = req.content.strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="公告内容不能为空")
+    scope = _normalize_scope(req.target_scope)
+    cursor.execute("""
+        UPDATE site_announcements
+        SET title = ?, content = ?, level = ?, target_scope = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+    """, (title, content, req.level, scope, 1 if req.is_active else 0, ann_id))
+    conn.commit()
+    return {"success": True, "message": "公告已更新并重新推送生效！"}
+
+
+@router.delete("/announcements/{ann_id}")
+def delete_announcement(
+    ann_id: int,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    conn.execute("DELETE FROM site_announcements WHERE id = ?", (ann_id,))
+    conn.commit()
+    return {"success": True, "message": "公告已删除撤回"}

@@ -20,11 +20,13 @@ import {
   Unlock,
   Sliders,
   Check,
-  AlertCircle
+  AlertCircle,
+  Megaphone
 } from 'lucide-vue-next';
 import { api } from '../api';
 import { auth } from '../auth';
 import TrafficMonitor from './TrafficMonitor.vue';
+import AnnouncementModal from './AnnouncementModal.vue';
 
 const emit = defineEmits(['switch-tab']);
 
@@ -59,6 +61,22 @@ const userToResetPwd = ref(null);
 const resetPwdInput = ref('');
 const resetPwdDone = ref('');
 
+// 公告弹窗广播状态
+const announcements = ref([]);
+const editingAnnId = ref(null);
+const annTitle = ref('系统公告');
+const annContent = ref('');
+const annLevel = ref('info');
+const annScope = ref('all');
+const showAnnPreview = ref(false);
+const previewAnnData = computed(() => ({
+  id: editingAnnId.value || 0,
+  title: annTitle.value.trim() || '系统公告',
+  content: annContent.value.trim() || '（请填写公告内容）',
+  level: annLevel.value,
+  updated_at: ''
+}));
+
 const showToast = (msg, type = 'success') => {
   toastMsg.value = msg;
   toastType.value = type;
@@ -70,14 +88,16 @@ const showToast = (msg, type = 'success') => {
 const loadData = async () => {
   loading.value = true;
   try {
-    const [statsRes, settingsRes, usersRes] = await Promise.all([
+    const [statsRes, settingsRes, usersRes, annRes] = await Promise.all([
       api.getAdminStats(),
       api.getAdminSettings(),
-      api.getAdminUsers()
+      api.getAdminUsers(),
+      api.getAdminAnnouncements().catch(() => ({ announcements: [] }))
     ]);
     if (statsRes && statsRes.stats) stats.value = statsRes.stats;
     if (settingsRes && settingsRes.settings) settings.value = settingsRes.settings;
     if (usersRes && usersRes.users) users.value = usersRes.users;
+    if (annRes && annRes.announcements) announcements.value = annRes.announcements;
   } catch (err) {
     showToast(err.message || '加载后台数据失败，请确认是否具备超级管理员权限', 'error');
   } finally {
@@ -196,6 +216,94 @@ const handleKickUserIp = async (user) => {
   } finally {
     actionLoading.value = false;
   }
+};
+
+const resetAnnForm = () => {
+  editingAnnId.value = null;
+  annTitle.value = '系统公告';
+  annContent.value = '';
+  annLevel.value = 'info';
+  annScope.value = 'all';
+};
+
+const startEditAnn = (ann) => {
+  editingAnnId.value = ann.id;
+  annTitle.value = ann.title || '系统公告';
+  annContent.value = ann.content || '';
+  annLevel.value = ann.level || 'info';
+  annScope.value = ann.target_scope || 'all';
+};
+
+const handlePublishAnn = async () => {
+  if (!annContent.value.trim()) {
+    showToast('请先输入公告正文内容', 'error');
+    return;
+  }
+  actionLoading.value = true;
+  try {
+    const payload = {
+      title: annTitle.value.trim() || '系统公告',
+      content: annContent.value.trim(),
+      level: annLevel.value,
+      target_scope: annScope.value,
+      is_active: true
+    };
+    const res = editingAnnId.value
+      ? await api.updateAdminAnnouncement(editingAnnId.value, payload)
+      : await api.createAdminAnnouncement(payload);
+    showToast(res.message || '公告发布成功');
+    resetAnnForm();
+    await loadData();
+  } catch (err) {
+    showToast(err.message || '发布公告失败', 'error');
+  } finally {
+    actionLoading.value = false;
+  }
+};
+
+const handleToggleAnnActive = async (ann) => {
+  actionLoading.value = true;
+  try {
+    await api.updateAdminAnnouncement(ann.id, {
+      title: ann.title,
+      content: ann.content,
+      level: ann.level || 'info',
+      target_scope: ann.target_scope || 'all',
+      is_active: !ann.is_active
+    });
+    showToast(!ann.is_active ? '公告已重新启用并推送' : '公告已停用撤回');
+    await loadData();
+  } catch (err) {
+    showToast(err.message || '操作失败', 'error');
+  } finally {
+    actionLoading.value = false;
+  }
+};
+
+const handleDeleteAnn = async (ann) => {
+  if (!confirm(`确定删除公告「${ann.title}」吗？`)) return;
+  actionLoading.value = true;
+  try {
+    const res = await api.deleteAdminAnnouncement(ann.id);
+    showToast(res.message || '公告已删除');
+    if (editingAnnId.value === ann.id) resetAnnForm();
+    await loadData();
+  } catch (err) {
+    showToast(err.message || '删除失败', 'error');
+  } finally {
+    actionLoading.value = false;
+  }
+};
+
+const formatAnnScope = (scope) => {
+  if (!scope || scope === 'all') return '全部用户(含游客)';
+  if (scope === 'logged_in') return '仅已登录用户';
+  if (scope.startsWith('user:')) {
+    const uid = Number(scope.slice(5));
+    const u = users.value.find(item => item.id === uid);
+    return u ? `定向: ${u.nickname || u.username}` : `定向用户 #${uid}`;
+  }
+  return scope;
 };
 
 const handleSyncKvdb = async () => {
@@ -352,6 +460,137 @@ onMounted(() => {
         </div>
         <div class="w-11 h-11 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
           <BookOpen class="w-6 h-6" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 公告弹窗广播编辑卡片 -->
+    <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
+            <Megaphone class="w-5 h-5 text-indigo-600" />
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-slate-800">全站弹窗公告广播</h2>
+            <p class="text-xs text-slate-500">编辑公告后一键发送，在线用户 15 秒内自动弹窗提示，离线用户下次打开时自动看到</p>
+          </div>
+        </div>
+        <span v-if="editingAnnId" class="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-lg border border-amber-200">
+          正在编辑公告 #{{ editingAnnId }}
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">公告标题</label>
+          <input
+            v-model="annTitle"
+            type="text"
+            maxlength="80"
+            placeholder="例如：肖四题库已更新 / 维护通知"
+            class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+          />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">样式级别</label>
+          <select
+            v-model="annLevel"
+            class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+          >
+            <option value="info">普通通知（蓝色）</option>
+            <option value="warning">重要提醒（琥珀色）</option>
+            <option value="urgent">紧急公告（玫红色）</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">发送对象</label>
+          <select
+            v-model="annScope"
+            class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+          >
+            <option value="all">全部其他用户（含游客）</option>
+            <option value="logged_in">仅已登录的其他用户</option>
+            <option v-for="u in users.filter(x => !x.is_current_admin)" :key="u.id" :value="`user:${u.id}`">
+              定向发送给：{{ u.nickname || u.username }} (@{{ u.username }})
+            </option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">公告正文内容（支持换行）</label>
+        <textarea
+          v-model="annContent"
+          rows="3"
+          maxlength="2000"
+          placeholder="输入要弹窗通知给其他同学的内容..."
+          class="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-y"
+        ></textarea>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          @click="showAnnPreview = true"
+          :disabled="!annContent.trim()"
+          class="px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition cursor-pointer disabled:opacity-40"
+        >
+          本地预览弹窗效果
+        </button>
+        <div class="flex items-center gap-2">
+          <button
+            v-if="editingAnnId"
+            type="button"
+            @click="resetAnnForm"
+            class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+          >
+            取消编辑
+          </button>
+          <button
+            type="button"
+            @click="handlePublishAnn"
+            :disabled="actionLoading || !annContent.trim()"
+            class="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-40"
+          >
+            {{ editingAnnId ? '保存修改并重新推送' : '立即发布弹窗公告' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 历史公告管理 -->
+      <div v-if="announcements.length > 0" class="pt-3 border-t border-slate-100 space-y-2">
+        <p class="text-xs font-semibold text-slate-600">已发布公告记录（最近 {{ announcements.length }} 条）</p>
+        <div class="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+          <div
+            v-for="ann in announcements"
+            :key="ann.id"
+            class="p-3 bg-slate-50/60 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-3 text-xs"
+          >
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="px-1.5 py-0.5 text-[10px] font-bold rounded"
+                  :class="ann.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'"
+                >
+                  {{ ann.is_active ? '生效中' : '已停用' }}
+                </span>
+                <span class="px-1.5 py-0.5 text-[10px] font-medium bg-indigo-50 text-indigo-700 rounded">
+                  {{ formatAnnScope(ann.target_scope) }}
+                </span>
+                <span class="font-bold text-slate-800">{{ ann.title }}</span>
+                <span class="text-[10px] text-slate-400">{{ ann.updated_at?.slice(0, 16) }}</span>
+              </div>
+              <p class="text-slate-600 truncate">{{ ann.content }}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" @click="startEditAnn(ann)" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer">编辑</button>
+              <button type="button" @click="handleToggleAnnActive(ann)" :disabled="actionLoading" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-amber-700 hover:bg-amber-50 cursor-pointer">
+                {{ ann.is_active ? '停用' : '启用' }}
+              </button>
+              <button type="button" @click="handleDeleteAnn(ann)" :disabled="actionLoading" class="px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer">删除</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -685,6 +924,14 @@ onMounted(() => {
         </table>
       </div>
     </div>
+
+    <!-- 公告本地预览弹窗 -->
+    <AnnouncementModal
+      :show="showAnnPreview"
+      :announcement="previewAnnData"
+      :preview="true"
+      @close="showAnnPreview = false"
+    />
 
     <!-- 重置密码弹窗 -->
     <div 
