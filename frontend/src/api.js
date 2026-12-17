@@ -789,17 +789,37 @@ export const api = {
   },
 
   async getActiveAnnouncement() {
-    if (await detectMode()) return null;
+    if (await detectMode()) return { announcement: null, auto_prank: null };
     try {
       const res = await fetch(`${API_BASE}/system/announcement`, {
         headers: getAuthHeaders()
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { announcement: null, auto_prank: null };
       const data = await res.json();
-      return data.announcement || null;
+      return { announcement: data.announcement || null, auto_prank: data.auto_prank || null };
     } catch {
-      return null;
+      return { announcement: null, auto_prank: null };
     }
+  },
+
+  async getPrankConfig() {
+    const res = await fetch(`${API_BASE}/admin/prank-config`, {
+      headers: getAuthHeaders({ 'Accept': 'application/json' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '获取定时突脸配置失败');
+    return data;
+  },
+
+  async updatePrankConfig(payload) {
+    const res = await fetch(`${API_BASE}/admin/prank-config`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '保存定时突脸配置失败');
+    return data;
   },
 
   async getAdminAnnouncements() {

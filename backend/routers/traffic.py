@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 import database
 from database import get_db
 from routers.auth import get_current_admin, get_current_user_from_header, get_client_ip
-from routers.system import get_latest_active_announcement
+from routers.system import get_latest_active_announcement, get_scheduled_prank
 
 router = APIRouter(tags=['traffic'])
 PAGES = {'welcome': '首页', 'practice': '答题练习', 'wrong': '错题本', 'killed': '已斩题目',
@@ -148,8 +148,10 @@ def visit_pulse(payload: VisitPulse, request: Request, conn: sqlite3.Connection 
             (payload.view_id, payload.session_id, ip, payload.page, uid, now))
     cleanup(conn, now)
     conn.commit()
-    ann = get_latest_active_announcement(conn, cur_user)
-    return {'success': True, 'announcement': ann}
+    seed = str(uid) if uid else ip
+    ann = get_latest_active_announcement(conn, cur_user, seed)
+    auto_prank = get_scheduled_prank(conn, cur_user, seed)
+    return {'success': True, 'announcement': ann, 'auto_prank': auto_prank}
 
 
 def browser_label(ua):

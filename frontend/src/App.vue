@@ -83,9 +83,11 @@ const reloadPage = () => {
 };
 const presentAnnouncement = (ann) => {
   if (!ann || !ann.id || !ann.content) return;
+  if (showAnnouncement.value) return;
   const ver = `${ann.id}:${ann.updated_at || ''}`;
+  const storeKey = ann.is_auto ? 'policy_dismissed_prank_ver' : 'policy_dismissed_ann_ver';
   try {
-    if (localStorage.getItem('policy_dismissed_ann_ver') === ver) return;
+    if (localStorage.getItem(storeKey) === ver) return;
   } catch (e) {}
   activeAnnouncement.value = ann;
   showAnnouncement.value = true;
@@ -93,17 +95,33 @@ const presentAnnouncement = (ann) => {
 const dismissAnnouncement = () => {
   if (activeAnnouncement.value) {
     const ver = `${activeAnnouncement.value.id}:${activeAnnouncement.value.updated_at || ''}`;
-    try { localStorage.setItem('policy_dismissed_ann_ver', ver); } catch (e) {}
+    const storeKey = activeAnnouncement.value.is_auto ? 'policy_dismissed_prank_ver' : 'policy_dismissed_ann_ver';
+    try { localStorage.setItem(storeKey, ver); } catch (e) {}
   }
   showAnnouncement.value = false;
 };
+const handleAnnouncementPayload = (payload) => {
+  if (!payload) return;
+  if (payload.announcement) {
+    presentAnnouncement(payload.announcement);
+  }
+  if (!showAnnouncement.value && payload.auto_prank) {
+    presentAnnouncement(payload.auto_prank);
+  }
+};
 const handleAnnouncementEvent = (evt) => {
-  if (evt && evt.detail) presentAnnouncement(evt.detail);
+  if (evt && evt.detail) {
+    if ('announcement' in evt.detail || 'auto_prank' in evt.detail) {
+      handleAnnouncementPayload(evt.detail);
+    } else {
+      presentAnnouncement(evt.detail);
+    }
+  }
 };
 const checkAnnouncement = async () => {
   try {
-    const ann = await api.getActiveAnnouncement();
-    if (ann) presentAnnouncement(ann);
+    const res = await api.getActiveAnnouncement();
+    handleAnnouncementPayload(res);
   } catch (e) {}
 };
 const showSyncModal = ref(false);

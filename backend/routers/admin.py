@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from database import get_db
 from routers.auth import get_current_admin, hash_password
 from routers.traffic import PAGES, browser_label, is_ip_banned
+from routers.system import PRANK_IMAGE_KEYS, get_prank_scheduler_config
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -86,7 +87,17 @@ class AnnouncementRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=2000)
     level: str = Field(default="info", pattern="^(info|warning|urgent|prank)$")
     target_scope: str = Field(default="all", max_length=40)
+    image_key: str = Field(default="fat-fish", max_length=40)
     is_active: bool = Field(default=True)
+
+class PrankSchedulerConfigRequest(BaseModel):
+    enabled: bool = Field(default=False)
+    interval_seconds: int = Field(default=180, ge=20, le=86400)
+    image_mode: str = Field(default="random", pattern="^(random|fixed)$")
+    selected_images: list[str] = Field(default_factory=lambda: list(PRANK_IMAGE_KEYS))
+    target_scope: str = Field(default="all", max_length=40)
+    title: str = Field(default="⚡ 突脸突击检查！", min_length=1, max_length=80)
+    content: str = Field(default="抓到你了！别摸鱼，快回去认真刷政治选择题！", min_length=1, max_length=500)
 
 @router.get("/stats")
 def get_admin_stats(
@@ -392,7 +403,7 @@ def list_announcements(
     conn: sqlite3.Connection = Depends(get_db)
 ):
     rows = conn.execute("""
-        SELECT id, title, content, level, target_scope, is_active, created_at, updated_at
+        SELECT id, title, content, level, target_scope, image_key, is_active, created_at, updated_at
         FROM site_announcements
         ORDER BY updated_at DESC, id DESC
         LIMIT 30
@@ -406,6 +417,7 @@ def list_announcements(
                 "content": r["content"],
                 "level": r["level"] or "info",
                 "target_scope": r["target_scope"] or "all",
+                "image_key": r["image_key"] or "fat-fish",
                 "is_active": bool(r["is_active"]),
                 "created_at": r["created_at"],
                 "updated_at": r["updated_at"],
@@ -426,15 +438,16 @@ def create_announcement(
     if not content:
         raise HTTPException(status_code=400, detail="公告内容不能为空")
     scope = _normalize_scope(req.target_scope)
+    img_key = req.image_key if req.image_key in PRANK_IMAGE_KEYS or req.image_key == "random" else "fat-fish"
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO site_announcements (title, content, level, target_scope, is_active, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-    """, (title, content, req.level, scope, 1 if req.is_active else 0, admin["id"]))
+        INSERT INTO site_announcements (title, content, level, target_scope, image_key, is_active, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    """, (title, content, req.level, scope, img_key, 1 if req.is_active else 0, admin["id"]))
     ann_id = cursor.lastrowid
     conn.commit()
     row = cursor.execute(
-        "SELECT id, title, content, level, target_scope, is_active, created_at, updated_at FROM site_announcements WHERE id = ?",
+        "SELECT id, title, content, level, target_scope, image_key, is_active, created_at, updated_at FROM site_announcements WHERE id = ?",
         (ann_id,)
     ).fetchone()
     return {
@@ -446,6 +459,7 @@ def create_announcement(
             "content": row["content"],
             "level": row["level"],
             "target_scope": row["target_scope"],
+            "image_key": row["image_key"] or "fat-fish",
             "is_active": bool(row["is_active"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -468,13 +482,53 @@ def update_announcement(
     if not content:
         raise HTTPException(status_code=400, detail="公告内容不能为空")
     scope = _normalize_scope(req.target_scope)
+    img_key = req.image_key if req.image_key in PRANK_IMAGE_KEYS or req.image_key == "random" else "fat-fish"
     cursor.execute("""
         UPDATE site_announcements
-        SET title = ?, content = ?, level = ?, target_scope = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+        SET title = ?, content = ?, level = ?, target_scope = ?, image_key = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
-    """, (title, content, req.level, scope, 1 if req.is_active else 0, ann_id))
+    """, (title, content, req.level, scope, img_key, 1 if req.is_active else 0, ann_id))
     conn.commit()
     return {"success": True, "message": "公告已更新并重新推送生效！"}
+
+
+@router.get("/prank-config")
+def get_admin_prank_config(
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    return {"success": True, "config": get_prank_scheduler_config(conn)}
+
+
+@router.post("/prank-config")
+def update_admin_prank_config(
+    req: PrankSchedulerConfigRequest,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    valid_imgs = [k for k in req.selected_images if k in PRANK_IMAGE_KEYS]
+    if not valid_imgs:
+        raise HTTPException(status_code=400, detail="请至少选择 1 张突脸图片")
+    cfg = {
+        "enabled": bool(req.enabled),
+        "interval_seconds": max(20, min(req.interval_seconds, 86400)),
+        "image_mode": req.image_mode,
+        "selected_images": valid_imgs,
+        "target_scope": _normalize_scope(req.target_scope),
+        "title": req.title.strip() or "⚡ 突脸突击检查！",
+        "content": req.content.strip() or "抓到你了！别摸鱼，快回去认真刷政治选择题！",
+    }
+    conn.execute("""
+        INSERT INTO system_settings (key, value, description, updated_at)
+        VALUES ('prank_scheduler_config', ?, '定时随机搞怪突脸配置', CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+    """, (json.dumps(cfg, ensure_ascii=False),))
+    conn.commit()
+    return {
+        "success": True,
+        "config": cfg,
+        "message": f"定时突脸已{'开启' if cfg['enabled'] else '停止'}（每 {cfg['interval_seconds']} 秒触发一次）"
+    }
 
 
 @router.delete("/announcements/{ann_id}")

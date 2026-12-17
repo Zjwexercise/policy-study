@@ -62,20 +62,45 @@ const resetPwdInput = ref('');
 const resetPwdDone = ref('');
 
 // 公告弹窗广播状态
+const baseUrl = import.meta.env.BASE_URL;
+const prankGallery = [
+  { key: 'fat-fish', label: '🐟 大肥鱼（可爱）', img: `${baseUrl}fat-fish.png` },
+  { key: 'anime-ninja', label: '⚡ 动漫忍者（佐助风）', img: `${baseUrl}anime-ninja.png` },
+  { key: 'spooky-ghost', label: '👻 午夜鬼影（恐怖）', img: `${baseUrl}spooky-ghost.png` }
+];
 const announcements = ref([]);
 const editingAnnId = ref(null);
 const annTitle = ref('系统公告');
 const annContent = ref('');
 const annLevel = ref('info');
 const annScope = ref('all');
+const annImageKey = ref('fat-fish');
 const showAnnPreview = ref(false);
-const previewAnnData = computed(() => ({
-  id: editingAnnId.value || 0,
-  title: annTitle.value.trim() || '系统公告',
-  content: annContent.value.trim() || '（请填写公告内容）',
-  level: annLevel.value,
-  updated_at: ''
-}));
+const previewAnnData = computed(() => {
+  let resolvedImg = annImageKey.value;
+  if (resolvedImg === 'random') {
+    resolvedImg = prankGallery[Math.floor(Math.random() * prankGallery.length)].key;
+  }
+  return {
+    id: editingAnnId.value || 0,
+    title: annTitle.value.trim() || '系统公告',
+    content: annContent.value.trim() || '（请填写公告内容）',
+    level: annLevel.value,
+    image_key: resolvedImg,
+    updated_at: ''
+  };
+});
+
+// 定时随机突脸配置
+const prankCfg = ref({
+  enabled: false,
+  interval_seconds: 180,
+  image_mode: 'random',
+  selected_images: ['fat-fish', 'anime-ninja', 'spooky-ghost'],
+  target_scope: 'all',
+  title: '⚡ 突脸突击检查！',
+  content: '抓到你了！别摸鱼，快回去认真刷政治选择题！'
+});
 
 const showToast = (msg, type = 'success') => {
   toastMsg.value = msg;
@@ -88,16 +113,18 @@ const showToast = (msg, type = 'success') => {
 const loadData = async () => {
   loading.value = true;
   try {
-    const [statsRes, settingsRes, usersRes, annRes] = await Promise.all([
+    const [statsRes, settingsRes, usersRes, annRes, prankRes] = await Promise.all([
       api.getAdminStats(),
       api.getAdminSettings(),
       api.getAdminUsers(),
-      api.getAdminAnnouncements().catch(() => ({ announcements: [] }))
+      api.getAdminAnnouncements().catch(() => ({ announcements: [] })),
+      api.getPrankConfig().catch(() => null)
     ]);
     if (statsRes && statsRes.stats) stats.value = statsRes.stats;
     if (settingsRes && settingsRes.settings) settings.value = settingsRes.settings;
     if (usersRes && usersRes.users) users.value = usersRes.users;
     if (annRes && annRes.announcements) announcements.value = annRes.announcements;
+    if (prankRes && prankRes.config) prankCfg.value = prankRes.config;
   } catch (err) {
     showToast(err.message || '加载后台数据失败，请确认是否具备超级管理员权限', 'error');
   } finally {
@@ -224,13 +251,61 @@ const resetAnnForm = () => {
   annContent.value = '';
   annLevel.value = 'info';
   annScope.value = 'all';
+  annImageKey.value = 'fat-fish';
 };
 
-const fillFatFishPrank = () => {
+const fillFatFishPrank = (imgKey = 'random') => {
   editingAnnId.value = null;
   annLevel.value = 'prank';
-  annTitle.value = '🐟 突脸警告！大肥鱼来监督学习啦';
-  annContent.value = '被大肥鱼盯上了！别摸鱼啦，快乖乖回去刷政治选择题！';
+  annImageKey.value = imgKey;
+  if (imgKey === 'spooky-ghost') {
+    annTitle.value = '👻 午夜突击检查！';
+    annContent.value = '嘘……别回头，快专心回去刷政治选择题！';
+  } else if (imgKey === 'anime-ninja') {
+    annTitle.value = '⚡ 写轮眼凝视警告！';
+    annContent.value = '你摸鱼的样子已经全部被我看穿了，快回去刷题！';
+  } else {
+    annTitle.value = '🐟 突脸警告！大肥鱼来监督学习啦';
+    annContent.value = '被盯上了！别摸鱼啦，快乖乖回去刷政治选择题！';
+  }
+};
+
+const togglePrankPoolImage = (key) => {
+  const cur = new Set(prankCfg.value.selected_images || []);
+  if (cur.has(key)) {
+    if (cur.size <= 1) {
+      showToast('图片池至少保留 1 张图片', 'error');
+      return;
+    }
+    cur.delete(key);
+  } else {
+    cur.add(key);
+  }
+  prankCfg.value.selected_images = Array.from(cur);
+};
+
+const handleSavePrankConfig = async (overrideEnabled = null) => {
+  if (overrideEnabled !== null) {
+    prankCfg.value.enabled = overrideEnabled;
+  }
+  actionLoading.value = true;
+  try {
+    const res = await api.updatePrankConfig({
+      enabled: !!prankCfg.value.enabled,
+      interval_seconds: Number(prankCfg.value.interval_seconds) || 180,
+      image_mode: prankCfg.value.image_mode || 'random',
+      selected_images: prankCfg.value.selected_images,
+      target_scope: prankCfg.value.target_scope || 'all',
+      title: prankCfg.value.title || '⚡ 突脸突击检查！',
+      content: prankCfg.value.content || '抓到你了！别摸鱼，快回去认真刷政治选择题！'
+    });
+    if (res && res.config) prankCfg.value = res.config;
+    showToast(res.message || '定时突脸配置已生效');
+  } catch (err) {
+    showToast(err.message || '保存定时突脸配置失败', 'error');
+  } finally {
+    actionLoading.value = false;
+  }
 };
 
 const startEditAnn = (ann) => {
@@ -239,6 +314,7 @@ const startEditAnn = (ann) => {
   annContent.value = ann.content || '';
   annLevel.value = ann.level || 'info';
   annScope.value = ann.target_scope || 'all';
+  annImageKey.value = ann.image_key || 'fat-fish';
 };
 
 const handlePublishAnn = async () => {
@@ -253,6 +329,7 @@ const handlePublishAnn = async () => {
       content: annContent.value.trim(),
       level: annLevel.value,
       target_scope: annScope.value,
+      image_key: annLevel.value === 'prank' ? annImageKey.value : 'fat-fish',
       is_active: true
     };
     const res = editingAnnId.value
@@ -526,6 +603,33 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- 搞怪突脸图片选择器（支持指定或随机） -->
+      <div v-if="annLevel === 'prank'" class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+        <div class="text-xs font-semibold text-slate-700">选择本次突脸图片（可固定选图或每次随机）：</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <button
+            v-for="img in prankGallery"
+            :key="img.key"
+            type="button"
+            @click="annImageKey = img.key"
+            class="p-2 rounded-xl border text-left transition cursor-pointer flex flex-col items-center gap-1.5"
+            :class="annImageKey === img.key ? 'bg-indigo-50 border-indigo-400 ring-2 ring-indigo-500/20' : 'bg-white border-slate-200 hover:border-slate-300'"
+          >
+            <img :src="img.img" :alt="img.label" class="w-16 h-16 rounded-lg object-cover border border-slate-100" />
+            <span class="text-[11px] font-semibold text-slate-700 text-center">{{ img.label }}</span>
+          </button>
+          <button
+            type="button"
+            @click="annImageKey = 'random'"
+            class="p-2 rounded-xl border transition cursor-pointer flex flex-col items-center justify-center gap-1.5"
+            :class="annImageKey === 'random' ? 'bg-indigo-50 border-indigo-400 ring-2 ring-indigo-500/20' : 'bg-white border-slate-200 hover:border-slate-300'"
+          >
+            <div class="w-16 h-16 rounded-lg bg-linear-to-tr from-sky-100 via-rose-100 to-slate-200 flex items-center justify-center text-2xl">🎲</div>
+            <span class="text-[11px] font-semibold text-slate-700">随机抽图发送</span>
+          </button>
+        </div>
+      </div>
+
       <div>
         <label class="block text-xs font-semibold text-slate-700 mb-1">公告正文内容（支持换行）</label>
         <textarea
@@ -541,18 +645,39 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            @click="fillFatFishPrank"
-            class="px-3.5 py-2 text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition cursor-pointer"
+            @click="fillFatFishPrank('fat-fish')"
+            class="px-3 py-2 text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition cursor-pointer"
           >
-            🐟 一键填入大肥鱼突脸
+            🐟 大肥鱼
+          </button>
+          <button
+            type="button"
+            @click="fillFatFishPrank('anime-ninja')"
+            class="px-3 py-2 text-xs font-bold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition cursor-pointer"
+          >
+            ⚡ 动漫忍者
+          </button>
+          <button
+            type="button"
+            @click="fillFatFishPrank('spooky-ghost')"
+            class="px-3 py-2 text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition cursor-pointer"
+          >
+            👻 恐怖鬼影
+          </button>
+          <button
+            type="button"
+            @click="fillFatFishPrank('random')"
+            class="px-3 py-2 text-xs font-bold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition cursor-pointer"
+          >
+            🎲 随机突脸
           </button>
           <button
             type="button"
             @click="showAnnPreview = true"
             :disabled="!annContent.trim()"
-            class="px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition cursor-pointer disabled:opacity-40"
+            class="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition cursor-pointer disabled:opacity-40"
           >
-            本地预览弹窗效果
+            本地预览
           </button>
         </div>
         <div class="flex items-center gap-2">
@@ -572,6 +697,118 @@ onMounted(() => {
           >
             {{ editingAnnId ? '保存修改并重新推送' : '立即发布弹窗公告' }}
           </button>
+        </div>
+      </div>
+
+      <!-- 🎲 定时随机突脸控制台（启停 + 频率 + 图片池） -->
+      <div class="pt-4 border-t border-slate-100 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span>🎲 定时随机突脸引擎（自动按频率弹出）</span>
+              <span
+                class="px-2 py-0.5 text-[11px] font-bold rounded-full"
+                :class="prankCfg.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'"
+              >
+                {{ prankCfg.enabled ? '● 运行中' : '已停止' }}
+              </span>
+            </h3>
+            <p class="text-[11px] text-slate-500">开启后按设定频率自动向目标用户随机弹出勾选的图片，随时一键停止</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              @click="handleSavePrankConfig(!prankCfg.enabled)"
+              :disabled="actionLoading"
+              class="px-3.5 py-1.5 text-xs font-bold rounded-xl transition cursor-pointer disabled:opacity-40"
+              :class="prankCfg.enabled ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'"
+            >
+              {{ prankCfg.enabled ? '⏹ 立即停止' : '▶ 一键开启' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">触发频率</label>
+              <select
+                v-model.number="prankCfg.interval_seconds"
+                class="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                <option :value="30">每 30 秒一次（高能整蛊）</option>
+                <option :value="60">每 1 分钟一次</option>
+                <option :value="180">每 3 分钟一次（推荐）</option>
+                <option :value="300">每 5 分钟一次</option>
+                <option :value="600">每 10 分钟一次</option>
+                <option :value="1800">每 30 分钟一次</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">选图方式</label>
+              <select
+                v-model="prankCfg.image_mode"
+                class="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                <option value="random">🎲 从勾选图池中随机</option>
+                <option value="fixed">📌 固定使用第一张勾选图</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">作用对象</label>
+              <select
+                v-model="prankCfg.target_scope"
+                class="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                <option value="all">全部其他用户（含游客）</option>
+                <option value="logged_in">仅已登录的其他用户</option>
+                <option v-for="u in users.filter(x => !x.is_current_admin)" :key="u.id" :value="`user:${u.id}`">
+                  仅发给：{{ u.nickname || u.username }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold text-slate-600">参与图池：</span>
+            <button
+              v-for="img in prankGallery"
+              :key="img.key"
+              type="button"
+              @click="togglePrankPoolImage(img.key)"
+              class="px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"
+              :class="(prankCfg.selected_images || []).includes(img.key) ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-200 text-slate-400'"
+            >
+              <img :src="img.img" :alt="img.label" class="w-5 h-5 rounded object-cover" />
+              <span>{{ img.label }}</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input
+              v-model="prankCfg.title"
+              type="text"
+              placeholder="定时弹窗标题"
+              class="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+            />
+            <input
+              v-model="prankCfg.content"
+              type="text"
+              placeholder="定时弹窗文案"
+              class="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+            />
+          </div>
+
+          <div class="flex justify-end">
+            <button
+              type="button"
+              @click="handleSavePrankConfig(null)"
+              :disabled="actionLoading"
+              class="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition cursor-pointer disabled:opacity-40"
+            >
+              保存频率与图池设置
+            </button>
+          </div>
         </div>
       </div>
 

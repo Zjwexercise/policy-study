@@ -212,6 +212,7 @@ def init_db():
             content TEXT NOT NULL,
             level TEXT NOT NULL DEFAULT 'info',
             target_scope TEXT NOT NULL DEFAULT 'all',
+            image_key TEXT NOT NULL DEFAULT '',
             is_active INTEGER NOT NULL DEFAULT 1,
             created_by INTEGER,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -220,6 +221,10 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_site_requests_date ON site_requests(created_at);
         CREATE INDEX IF NOT EXISTS idx_site_requests_ip ON site_requests(ip, created_at);
     """)
+    try:
+        cursor.execute("ALTER TABLE site_announcements ADD COLUMN image_key TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass
 
     # 初始化默认安全配置
     default_settings = [

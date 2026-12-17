@@ -1,27 +1,85 @@
+import hashlib
+import json
 import socket
 import io
 import base64
 import sqlite3
+import time
 from typing import Optional
 try:
     import qrcode
 except ImportError:
     qrcode = None
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from database import get_db
-from routers.auth import get_optional_user_from_header
+from routers.auth import get_optional_user_from_header, get_client_ip
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
+PRANK_IMAGE_KEYS = ["fat-fish", "anime-ninja", "spooky-ghost"]
 
-def get_latest_active_announcement(conn: sqlite3.Connection, current_user: Optional[dict]) -> Optional[dict]:
-    """获取当前访问者匹配的最近一条生效公告（管理员默认不自弹，除非定向发给自己）"""
+DEFAULT_PRANK_CONFIG = {
+    "enabled": False,
+    "interval_seconds": 180,
+    "image_mode": "random",  # 'random' | 'fixed'
+    "selected_images": ["fat-fish", "anime-ninja", "spooky-ghost"],
+    "target_scope": "all",
+    "title": "⚡ 突脸突击检查！",
+    "content": "抓到你了！别摸鱼，快回去认真刷政治选择题！",
+}
+
+
+def _scope_matches(scope: str, current_user: Optional[dict]) -> bool:
     uid = current_user["id"] if current_user else None
     is_admin = bool(current_user and current_user.get("role") == "admin")
+    scope = (scope or "all").strip()
+    if scope.startswith("user:"):
+        try:
+            target_uid = int(scope.split(":", 1)[1])
+        except ValueError:
+            return False
+        return uid == target_uid
+    if scope == "logged_in":
+        return bool(uid) and not is_admin
+    return not is_admin
+
+
+def _pick_image(image_key: str, pool: list[str], seed: str) -> str:
+    valid_pool = [k for k in (pool or PRANK_IMAGE_KEYS) if k in PRANK_IMAGE_KEYS] or PRANK_IMAGE_KEYS
+    if image_key and image_key != "random" and image_key in PRANK_IMAGE_KEYS:
+        return image_key
+    digest = int(hashlib.md5(seed.encode("utf-8")).hexdigest()[:8], 16)
+    return valid_pool[digest % len(valid_pool)]
+
+
+def get_prank_scheduler_config(conn: sqlite3.Connection) -> dict:
+    cfg = dict(DEFAULT_PRANK_CONFIG)
+    row = conn.execute("SELECT value FROM system_settings WHERE key = 'prank_scheduler_config'").fetchone()
+    if row and row[0]:
+        try:
+            parsed = json.loads(row[0])
+            if isinstance(parsed, dict):
+                cfg.update(parsed)
+        except Exception:
+            pass
+    imgs = [k for k in (cfg.get("selected_images") or []) if k in PRANK_IMAGE_KEYS]
+    cfg["selected_images"] = imgs or list(PRANK_IMAGE_KEYS)
+    cfg["interval_seconds"] = max(20, min(int(cfg.get("interval_seconds") or 180), 86400))
+    cfg["enabled"] = bool(cfg.get("enabled", False))
+    cfg["image_mode"] = "fixed" if cfg.get("image_mode") == "fixed" else "random"
+    return cfg
+
+
+def get_latest_active_announcement(
+    conn: sqlite3.Connection,
+    current_user: Optional[dict],
+    visitor_seed: str = ""
+) -> Optional[dict]:
+    """获取当前访问者匹配的最近一条手动发布生效公告"""
     cursor = conn.cursor()
     rows = cursor.execute("""
-        SELECT id, title, content, level, target_scope, created_at, updated_at
+        SELECT id, title, content, level, target_scope, image_key, created_at, updated_at
         FROM site_announcements
         WHERE is_active = 1
         ORDER BY updated_at DESC, id DESC
@@ -30,39 +88,67 @@ def get_latest_active_announcement(conn: sqlite3.Connection, current_user: Optio
 
     for r in rows:
         scope = (r["target_scope"] or "all").strip()
-        if scope.startswith("user:"):
-            try:
-                target_uid = int(scope.split(":", 1)[1])
-            except ValueError:
-                continue
-            if uid != target_uid:
-                continue
-        elif scope == "logged_in":
-            if not uid or is_admin:
-                continue
-        else:
-            # scope == 'all' -> 所有其他用户（含游客），管理员在后台自带预览按钮不重复弹窗打扰
-            if is_admin:
-                continue
-
+        if not _scope_matches(scope, current_user):
+            continue
+        lvl = r["level"] or "info"
+        raw_img = (r["image_key"] or "").strip()
+        resolved_img = ""
+        if lvl == "prank":
+            resolved_img = _pick_image(raw_img or "fat-fish", PRANK_IMAGE_KEYS, f"ann:{r['id']}:{r['updated_at']}:{visitor_seed}")
         return {
             "id": r["id"],
             "title": r["title"],
             "content": r["content"],
-            "level": r["level"] or "info",
+            "level": lvl,
             "target_scope": scope,
+            "image_key": resolved_img,
             "created_at": r["created_at"],
             "updated_at": r["updated_at"],
         }
     return None
 
 
+def get_scheduled_prank(
+    conn: sqlite3.Connection,
+    current_user: Optional[dict],
+    visitor_seed: str = ""
+) -> Optional[dict]:
+    """若开启定时随机突脸，按设定频率周期生成当前时间槽的突脸弹窗"""
+    cfg = get_prank_scheduler_config(conn)
+    if not cfg["enabled"]:
+        return None
+    if not _scope_matches(cfg.get("target_scope", "all"), current_user):
+        return None
+    interval = cfg["interval_seconds"]
+    slot = int(time.time() // interval)
+    pool = cfg["selected_images"]
+    if cfg["image_mode"] == "fixed":
+        img_key = pool[0]
+    else:
+        img_key = _pick_image("random", pool, f"slot:{slot}:{visitor_seed}")
+    return {
+        "id": f"auto-{slot}",
+        "title": cfg.get("title") or DEFAULT_PRANK_CONFIG["title"],
+        "content": cfg.get("content") or DEFAULT_PRANK_CONFIG["content"],
+        "level": "prank",
+        "target_scope": cfg.get("target_scope", "all"),
+        "image_key": img_key,
+        "updated_at": f"slot-{slot}",
+        "is_auto": True,
+    }
+
+
 @router.get("/announcement")
 def get_active_announcement(
+    request: Request,
     current_user: Optional[dict] = Depends(get_optional_user_from_header),
     conn: sqlite3.Connection = Depends(get_db)
 ):
-    return {"announcement": get_latest_active_announcement(conn, current_user)}
+    seed = str(current_user["id"]) if current_user else get_client_ip(request)
+    return {
+        "announcement": get_latest_active_announcement(conn, current_user, seed),
+        "auto_prank": get_scheduled_prank(conn, current_user, seed),
+    }
 
 def get_lan_ip():
     """获取本机真实物理局域网 IPv4 地址（排除 TUN、VMware、VirtualBox 等虚拟网卡）"""
