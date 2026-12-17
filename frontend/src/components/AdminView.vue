@@ -226,6 +226,13 @@ const resetAnnForm = () => {
   annScope.value = 'all';
 };
 
+const fillFatFishPrank = () => {
+  editingAnnId.value = null;
+  annLevel.value = 'prank';
+  annTitle.value = '🐟 突脸警告！大肥鱼来监督学习啦';
+  annContent.value = '被大肥鱼盯上了！别摸鱼啦，快乖乖回去刷政治选择题！';
+};
+
 const startEditAnn = (ann) => {
   editingAnnId.value = ann.id;
   annTitle.value = ann.title || '系统公告';
@@ -501,6 +508,7 @@ onMounted(() => {
             <option value="info">普通通知（蓝色）</option>
             <option value="warning">重要提醒（琥珀色）</option>
             <option value="urgent">紧急公告（玫红色）</option>
+            <option value="prank">🐟 搞怪突脸（大肥鱼！）</option>
           </select>
         </div>
         <div>
@@ -530,14 +538,23 @@ onMounted(() => {
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          @click="showAnnPreview = true"
-          :disabled="!annContent.trim()"
-          class="px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition cursor-pointer disabled:opacity-40"
-        >
-          本地预览弹窗效果
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            @click="fillFatFishPrank"
+            class="px-3.5 py-2 text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition cursor-pointer"
+          >
+            🐟 一键填入大肥鱼突脸
+          </button>
+          <button
+            type="button"
+            @click="showAnnPreview = true"
+            :disabled="!annContent.trim()"
+            class="px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition cursor-pointer disabled:opacity-40"
+          >
+            本地预览弹窗效果
+          </button>
+        </div>
         <div class="flex items-center gap-2">
           <button
             v-if="editingAnnId"

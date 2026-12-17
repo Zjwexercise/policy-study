@@ -84,7 +84,7 @@ class UpdateSettingsRequest(BaseModel):
 class AnnouncementRequest(BaseModel):
     title: str = Field(default="系统公告", min_length=1, max_length=80)
     content: str = Field(..., min_length=1, max_length=2000)
-    level: str = Field(default="info", pattern="^(info|warning|urgent)$")
+    level: str = Field(default="info", pattern="^(info|warning|urgent|prank)$")
     target_scope: str = Field(default="all", max_length=40)
     is_active: bool = Field(default=True)
 

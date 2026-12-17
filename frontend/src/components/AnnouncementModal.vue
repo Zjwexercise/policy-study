@@ -10,6 +10,9 @@ const props = defineProps({
 
 const emit = defineEmits(['close']);
 
+const isPrank = computed(() => props.announcement?.level === 'prank');
+const fatFishImg = `${import.meta.env.BASE_URL}fat-fish.png`;
+
 const styleCfg = computed(() => {
   const lv = props.announcement?.level || 'info';
   if (lv === 'urgent') {
@@ -42,11 +45,6 @@ const styleCfg = computed(() => {
 // 弹窗展示期间最高优先级锁定页面滚动与所有快捷键，防止穿透操作背后页面
 const blockBackgroundKeys = (e) => {
   if (!props.show || !props.announcement) return;
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    return;
-  }
   e.preventDefault();
   e.stopImmediatePropagation();
 };
@@ -78,11 +76,54 @@ onUnmounted(() => setPageLock(false));
       v-if="show && announcement"
       role="dialog"
       aria-modal="true"
-      class="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm touch-none select-none"
+      class="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm touch-none select-none"
       @wheel.prevent
       @touchmove.self.prevent
     >
+      <!-- 🐟 搞怪突脸模式：大肥鱼 -->
       <div
+        v-if="isPrank"
+        class="fat-fish-pop bg-linear-to-b from-sky-50 via-white to-cyan-50 rounded-3xl shadow-2xl border-4 border-sky-300/90 w-full max-w-sm overflow-hidden select-text text-center p-5 space-y-4 relative"
+        @click.stop
+      >
+        <div class="flex items-center justify-center gap-1.5">
+          <span class="px-2.5 py-0.5 text-[11px] font-extrabold rounded-full bg-sky-500 text-white shadow-2xs">
+            🐟 大肥鱼突脸警告
+          </span>
+          <span v-if="preview" class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-white">
+            预览模式
+          </span>
+        </div>
+
+        <div class="relative mx-auto w-60 h-60 sm:w-64 sm:h-64 rounded-3xl overflow-hidden border-4 border-white shadow-xl bg-sky-100">
+          <img
+            :src="fatFishImg"
+            alt="大肥鱼突脸"
+            class="fat-fish-wobble w-full h-full object-cover"
+          />
+        </div>
+
+        <div class="space-y-1.5">
+          <h3 class="text-lg font-black text-slate-900 tracking-tight">
+            {{ announcement.title || '🐟 大肥鱼来监督学习啦！' }}
+          </h3>
+          <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words bg-white/90 rounded-2xl p-3 border border-sky-100 shadow-2xs max-h-36 overflow-y-auto overscroll-contain">
+            {{ announcement.content }}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          @click="emit('close')"
+          class="w-full py-3 px-5 bg-linear-to-r from-sky-500 via-cyan-500 to-teal-500 hover:from-sky-600 hover:to-teal-600 text-white text-sm font-extrabold rounded-2xl shadow-lg active:scale-95 transition cursor-pointer"
+        >
+          🐟 摸摸大肥鱼，乖乖回去刷题
+        </button>
+      </div>
+
+      <!-- 标准公告弹窗模式 -->
+      <div
+        v-else
         class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md overflow-hidden select-text"
         @click.stop
       >
@@ -124,3 +165,40 @@ onUnmounted(() => setPageLock(false));
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+@keyframes fatFishPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.12) rotate(-16deg) translateY(40px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.12) rotate(5deg) translateY(-8px);
+  }
+  78% {
+    transform: scale(0.95) rotate(-3deg) translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg) translateY(0);
+  }
+}
+
+@keyframes fatFishWobble {
+  0%, 100% {
+    transform: scale(1.03) rotate(-2deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(2.5deg);
+  }
+}
+
+.fat-fish-pop {
+  animation: fatFishPop 0.52s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.fat-fish-wobble {
+  animation: fatFishWobble 1.8s ease-in-out infinite;
+}
+</style>
