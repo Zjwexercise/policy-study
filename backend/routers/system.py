@@ -18,6 +18,10 @@ from routers.auth import get_optional_user_from_header, get_client_ip
 router = APIRouter(prefix="/api/system", tags=["system"])
 
 SPOOKY_IMAGE_KEYS = [
+    "spooky-grudge",
+    "spooky-peeker",
+    "spooky-possessed",
+    "spooky-cctv",
     "spooky-ghost",
     "spooky-eyes",
     "spooky-shadow",

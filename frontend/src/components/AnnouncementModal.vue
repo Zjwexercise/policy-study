@@ -17,6 +17,46 @@ const isSpooky = computed(() => (props.announcement?.image_key || '').startsWith
 
 const prankTheme = computed(() => {
   const key = props.announcement?.image_key || 'fat-fish';
+  if (key === 'spooky-grudge') {
+    return {
+      img: `${baseUrl}spooky-grudge.png`,
+      badge: '🖤 咒怨贴脸',
+      badgeCls: 'bg-red-950/90 text-red-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
+      btnText: '关闭'
+    };
+  }
+  if (key === 'spooky-peeker') {
+    return {
+      img: `${baseUrl}spooky-peeker.png`,
+      badge: '🚪 门缝伪人',
+      badgeCls: 'bg-red-950/90 text-red-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
+      btnText: '关闭'
+    };
+  }
+  if (key === 'spooky-possessed') {
+    return {
+      img: `${baseUrl}spooky-possessed.png`,
+      badge: '🩸 附身裂笑',
+      badgeCls: 'bg-red-950/90 text-red-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
+      btnText: '关闭'
+    };
+  }
+  if (key === 'spooky-cctv') {
+    return {
+      img: `${baseUrl}spooky-cctv.png`,
+      badge: '📹 夜视监控',
+      badgeCls: 'bg-emerald-950/90 text-emerald-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-emerald-950/85 hover:bg-emerald-900 text-emerald-100',
+      btnText: '关闭'
+    };
+  }
   if (key === 'spooky-eyes') {
     return {
       img: `${baseUrl}spooky-eyes.png`,

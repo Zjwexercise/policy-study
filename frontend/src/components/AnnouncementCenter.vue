@@ -30,7 +30,12 @@ const props = defineProps({
 const emit = defineEmits(['refresh', 'toast', 'update:prankConfig']);
 
 const baseUrl = import.meta.env.BASE_URL;
+const extremeSpookyKeys = ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv'];
 const spookyGallery = [
+  { key: 'spooky-grudge', label: '🔥 咒怨贴脸', tag: '极恐', img: `${baseUrl}spooky-grudge.png` },
+  { key: 'spooky-peeker', label: '🔥 门缝伪人', tag: '极恐', img: `${baseUrl}spooky-peeker.png` },
+  { key: 'spooky-possessed', label: '🔥 附身裂笑', tag: '极恐', img: `${baseUrl}spooky-possessed.png` },
+  { key: 'spooky-cctv', label: '🔥 夜视监控', tag: '极恐', img: `${baseUrl}spooky-cctv.png` },
   { key: 'spooky-ghost', label: '午夜鬼影', tag: '恐怖', img: `${baseUrl}spooky-ghost.png` },
   { key: 'spooky-eyes', label: '桌底窥视', tag: '恐怖', img: `${baseUrl}spooky-eyes.png` },
   { key: 'spooky-shadow', label: '死寂人偶', tag: '恐怖', img: `${baseUrl}spooky-shadow.png` },
@@ -372,15 +377,18 @@ const togglePoolImage = (key) => {
 };
 
 const setPoolPreset = (preset) => {
-  if (preset === 'spooky') {
+  if (preset === 'extreme') {
+    cfg.value = { ...cfg.value, selected_images: [...extremeSpookyKeys] };
+    emit('toast', { msg: '已勾选 4 张最新极恐写实图池（咒怨/门缝/附身/夜视）', type: 'success' });
+  } else if (preset === 'spooky') {
     cfg.value = { ...cfg.value, selected_images: [...spookyKeys] };
-    emit('toast', { msg: '已勾选 4 张高能恐怖图池（纯净无字 + 音效）', type: 'success' });
+    emit('toast', { msg: `已勾选全部 ${spookyKeys.length} 张恐怖图池（纯净无字 + 音效）`, type: 'success' });
   } else if (preset === 'fun') {
     cfg.value = { ...cfg.value, selected_images: [...funKeys] };
     emit('toast', { msg: '已勾选搞怪动漫图池', type: 'success' });
   } else {
     cfg.value = { ...cfg.value, selected_images: allGallery.map((g) => g.key) };
-    emit('toast', { msg: '已全选全部 6 张图', type: 'success' });
+    emit('toast', { msg: `已全选全部 ${allGallery.length} 张图`, type: 'success' });
   }
 };
 
@@ -812,14 +820,15 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
 
       <div class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-bold text-slate-700">参与定时图池（已选 {{ (cfg.selected_images || []).length }} / 6）：</span>
+          <span class="text-xs font-bold text-slate-700">参与定时图池（已选 {{ (cfg.selected_images || []).length }} / {{ allGallery.length }}）：</span>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" @click="setPoolPreset('spooky')" class="px-2.5 py-1 text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer">👻 仅恐怖 4 张</button>
+            <button type="button" @click="setPoolPreset('extreme')" class="px-2.5 py-1 text-[11px] font-extrabold bg-red-600 text-white hover:bg-red-700 rounded-lg cursor-pointer shadow-2xs">🔥 仅极恐 4 张</button>
+            <button type="button" @click="setPoolPreset('spooky')" class="px-2.5 py-1 text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer">👻 全部恐怖 {{ spookyKeys.length }} 张</button>
             <button type="button" @click="setPoolPreset('fun')" class="px-2.5 py-1 text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 rounded-lg cursor-pointer">🐟 仅搞怪动漫</button>
-            <button type="button" @click="setPoolPreset('all')" class="px-2.5 py-1 text-[11px] font-bold bg-slate-200/70 text-slate-700 hover:bg-slate-200 rounded-lg cursor-pointer">✨ 全选 6 张</button>
+            <button type="button" @click="setPoolPreset('all')" class="px-2.5 py-1 text-[11px] font-bold bg-slate-200/70 text-slate-700 hover:bg-slate-200 rounded-lg cursor-pointer">✨ 全选 {{ allGallery.length }} 张</button>
           </div>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
           <button
             v-for="img in allGallery"
             :key="img.key"
