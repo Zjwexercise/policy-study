@@ -33,7 +33,7 @@ export function startVisitorTracking({ getPage, getToken, getBase }) {
   function leave() { pulse(true); }
   function returnPage() { pulse(); }
   pulse();
-  const timer = setInterval(() => { if (document.visibilityState === 'visible') pulse(); }, 15000);
+  const timer = setInterval(() => { if (document.visibilityState === 'visible') pulse(); }, 8000);
   document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener('pagehide', leave);
   window.addEventListener('pageshow', returnPage);

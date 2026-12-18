@@ -17,13 +17,17 @@ from routers.auth import get_optional_user_from_header, get_client_ip
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
-PRANK_IMAGE_KEYS = [
-    "fat-fish",
-    "anime-ninja",
+SPOOKY_IMAGE_KEYS = [
     "spooky-ghost",
     "spooky-eyes",
     "spooky-shadow",
     "spooky-smile",
+]
+
+PRANK_IMAGE_KEYS = [
+    "fat-fish",
+    "anime-ninja",
+    *SPOOKY_IMAGE_KEYS,
 ]
 
 DEFAULT_PRANK_CONFIG = {
@@ -53,6 +57,9 @@ def _scope_matches(scope: str, current_user: Optional[dict]) -> bool:
 
 
 def _pick_image(image_key: str, pool: list[str], seed: str) -> str:
+    if image_key == "spooky-random":
+        digest = int(hashlib.md5(seed.encode("utf-8")).hexdigest()[:8], 16)
+        return SPOOKY_IMAGE_KEYS[digest % len(SPOOKY_IMAGE_KEYS)]
     valid_pool = [k for k in (pool or PRANK_IMAGE_KEYS) if k in PRANK_IMAGE_KEYS] or PRANK_IMAGE_KEYS
     if image_key and image_key != "random" and image_key in PRANK_IMAGE_KEYS:
         return image_key
@@ -72,7 +79,7 @@ def get_prank_scheduler_config(conn: sqlite3.Connection) -> dict:
             pass
     imgs = [k for k in (cfg.get("selected_images") or []) if k in PRANK_IMAGE_KEYS]
     cfg["selected_images"] = imgs or list(PRANK_IMAGE_KEYS)
-    cfg["interval_seconds"] = max(20, min(int(cfg.get("interval_seconds") or 180), 86400))
+    cfg["interval_seconds"] = max(10, min(int(cfg.get("interval_seconds") or 180), 86400))
     cfg["enabled"] = bool(cfg.get("enabled", False))
     cfg["image_mode"] = "fixed" if cfg.get("image_mode") == "fixed" else "random"
     return cfg

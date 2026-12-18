@@ -863,6 +863,26 @@ export const api = {
     return data;
   },
 
+  async repushAdminAnnouncement(annId) {
+    const res = await fetch(`${API_BASE}/admin/announcements/${annId}/repush`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '重新推送失败');
+    return data;
+  },
+
+  async stopAllAnnouncements() {
+    const res = await fetch(`${API_BASE}/admin/announcements/stop-all`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '一键停用失败');
+    return data;
+  },
+
   async getAdminStats() {
     const token = sessionStorage.getItem('policy_auth_token') || localStorage.getItem('policy_auth_token') || '';
     const res = await fetch(`${API_BASE}/admin/stats`, {

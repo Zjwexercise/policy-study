@@ -82,7 +82,8 @@ const reloadPage = () => {
   window.location.reload();
 };
 const presentAnnouncement = (ann) => {
-  if (!ann || !ann.id || !ann.content) return;
+  if (!ann || !ann.id) return;
+  if (ann.level !== 'prank' && !ann.content) return;
   if (showAnnouncement.value) return;
   const ver = `${ann.id}:${ann.updated_at || ''}`;
   const storeKey = ann.is_auto ? 'policy_dismissed_prank_ver' : 'policy_dismissed_ann_ver';

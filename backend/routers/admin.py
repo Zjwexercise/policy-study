@@ -83,8 +83,8 @@ class UpdateSettingsRequest(BaseModel):
     invite_code: str = Field(..., min_length=2, max_length=64, description="注册邀请专属口令")
 
 class AnnouncementRequest(BaseModel):
-    title: str = Field(default="系统公告", min_length=1, max_length=80)
-    content: str = Field(..., min_length=1, max_length=2000)
+    title: str = Field(default="系统公告", max_length=80)
+    content: str = Field(default="", max_length=2000)
     level: str = Field(default="info", pattern="^(info|warning|urgent|prank)$")
     target_scope: str = Field(default="all", max_length=40)
     image_key: str = Field(default="fat-fish", max_length=40)
@@ -92,7 +92,7 @@ class AnnouncementRequest(BaseModel):
 
 class PrankSchedulerConfigRequest(BaseModel):
     enabled: bool = Field(default=False)
-    interval_seconds: int = Field(default=180, ge=20, le=86400)
+    interval_seconds: int = Field(default=180, ge=10, le=86400)
     image_mode: str = Field(default="random", pattern="^(random|fixed)$")
     selected_images: list[str] = Field(default_factory=lambda: list(PRANK_IMAGE_KEYS))
     target_scope: str = Field(default="all", max_length=40)
@@ -427,23 +427,35 @@ def list_announcements(
     }
 
 
+def _normalize_image_key(image_key: str) -> str:
+    k = (image_key or "fat-fish").strip()
+    if k in PRANK_IMAGE_KEYS or k in ("random", "spooky-random"):
+        return k
+    return "fat-fish"
+
+
+def _now_version_ts() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S.") + f"{int(time.time() * 1000) % 1000:03d}"
+
+
 @router.post("/announcements")
 def create_announcement(
     req: AnnouncementRequest,
     admin: dict = Depends(get_current_admin),
     conn: sqlite3.Connection = Depends(get_db)
 ):
-    title = req.title.strip() or "系统公告"
+    title = req.title.strip() or ("👻 全屏突脸" if req.level == "prank" else "系统公告")
     content = req.content.strip()
-    if not content:
-        raise HTTPException(status_code=400, detail="公告内容不能为空")
+    if req.level != "prank" and not content:
+        raise HTTPException(status_code=400, detail="正式公告内容不能为空")
     scope = _normalize_scope(req.target_scope)
-    img_key = req.image_key if req.image_key in PRANK_IMAGE_KEYS or req.image_key == "random" else "fat-fish"
+    img_key = _normalize_image_key(req.image_key)
+    ts = _now_version_ts()
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO site_announcements (title, content, level, target_scope, image_key, is_active, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-    """, (title, content, req.level, scope, img_key, 1 if req.is_active else 0, admin["id"]))
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (title, content, req.level, scope, img_key, 1 if req.is_active else 0, admin["id"], ts, ts))
     ann_id = cursor.lastrowid
     conn.commit()
     row = cursor.execute(
@@ -452,7 +464,7 @@ def create_announcement(
     ).fetchone()
     return {
         "success": True,
-        "message": "公告已发布，在线用户将在几秒内自动收到弹窗！",
+        "message": "突脸指令已发出，目标用户数秒内生效！" if req.level == "prank" else "公告已发布，在线用户将在几秒内自动收到弹窗！",
         "announcement": {
             "id": row["id"],
             "title": row["title"],
@@ -477,19 +489,57 @@ def update_announcement(
     cursor = conn.cursor()
     if not cursor.execute("SELECT id FROM site_announcements WHERE id = ?", (ann_id,)).fetchone():
         raise HTTPException(status_code=404, detail="公告不存在")
-    title = req.title.strip() or "系统公告"
+    title = req.title.strip() or ("👻 全屏突脸" if req.level == "prank" else "系统公告")
     content = req.content.strip()
-    if not content:
-        raise HTTPException(status_code=400, detail="公告内容不能为空")
+    if req.level != "prank" and not content:
+        raise HTTPException(status_code=400, detail="正式公告内容不能为空")
     scope = _normalize_scope(req.target_scope)
-    img_key = req.image_key if req.image_key in PRANK_IMAGE_KEYS or req.image_key == "random" else "fat-fish"
+    img_key = _normalize_image_key(req.image_key)
+    ts = _now_version_ts()
     cursor.execute("""
         UPDATE site_announcements
-        SET title = ?, content = ?, level = ?, target_scope = ?, image_key = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+        SET title = ?, content = ?, level = ?, target_scope = ?, image_key = ?, is_active = ?, updated_at = ?
         WHERE id = ?
-    """, (title, content, req.level, scope, img_key, 1 if req.is_active else 0, ann_id))
+    """, (title, content, req.level, scope, img_key, 1 if req.is_active else 0, ts, ann_id))
     conn.commit()
-    return {"success": True, "message": "公告已更新并重新推送生效！"}
+    return {"success": True, "message": "已更新并重新推送生效！"}
+
+
+@router.post("/announcements/{ann_id}/repush")
+def repush_announcement(
+    ann_id: int,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """刷新时间戳并重新启用，让已关闭过的在线用户再次立即收到该弹窗"""
+    cursor = conn.cursor()
+    if not cursor.execute("SELECT id FROM site_announcements WHERE id = ?", (ann_id,)).fetchone():
+        raise HTTPException(status_code=404, detail="公告不存在")
+    ts = _now_version_ts()
+    cursor.execute(
+        "UPDATE site_announcements SET is_active = 1, updated_at = ? WHERE id = ?",
+        (ts, ann_id)
+    )
+    conn.commit()
+    return {"success": True, "message": "已重新推送！在线用户数秒内将再次弹出"}
+
+
+@router.post("/announcements/stop-all")
+def stop_all_announcements(
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    """一键紧急刹车：停用全部手动公告/突脸，并关闭定时突脸引擎"""
+    conn.execute("UPDATE site_announcements SET is_active = 0 WHERE is_active = 1")
+    cfg = get_prank_scheduler_config(conn)
+    cfg["enabled"] = False
+    conn.execute("""
+        INSERT INTO system_settings (key, value, description, updated_at)
+        VALUES ('prank_scheduler_config', ?, '定时随机搞怪突脸配置', CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+    """, (json.dumps(cfg, ensure_ascii=False),))
+    conn.commit()
+    return {"success": True, "message": "已全部停用所有生效弹窗与定时突脸引擎"}
 
 
 @router.get("/prank-config")
@@ -511,12 +561,12 @@ def update_admin_prank_config(
         raise HTTPException(status_code=400, detail="请至少选择 1 张突脸图片")
     cfg = {
         "enabled": bool(req.enabled),
-        "interval_seconds": max(20, min(req.interval_seconds, 86400)),
+        "interval_seconds": max(10, min(req.interval_seconds, 86400)),
         "image_mode": req.image_mode,
         "selected_images": valid_imgs,
         "target_scope": _normalize_scope(req.target_scope),
         "title": req.title.strip() or "⚡ 突脸突击检查！",
-        "content": req.content.strip() or "抓到你了！别摸鱼，快回去认真刷政治选择题！",
+        "content": req.content.strip(),
     }
     conn.execute("""
         INSERT INTO system_settings (key, value, description, updated_at)

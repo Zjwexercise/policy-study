@@ -150,15 +150,16 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="show && announcement"
-      role="dialog"
-      aria-modal="true"
-      class="fixed inset-0 z-[99999] flex items-center justify-center p-4 touch-none select-none"
-      :class="isPrank && isSpooky ? 'bg-transparent' : 'bg-slate-950/80 backdrop-blur-sm'"
-      @wheel.prevent
-      @touchmove.self.prevent
-    >
+    <Transition name="ann-fade">
+      <div
+        v-if="show && announcement"
+        role="dialog"
+        aria-modal="true"
+        class="fixed inset-0 z-[99999] flex items-center justify-center p-4 touch-none select-none"
+        :class="isPrank && isSpooky ? 'bg-transparent' : 'bg-slate-950/80 backdrop-blur-sm'"
+        @wheel.prevent
+        @touchmove.self.prevent
+      >
       <!-- 搞怪 / 动漫 / 恐怖：真·全屏占满屏幕（恐怖图支持缓慢渐变覆盖全屏 + 右上角 X 关闭） -->
       <div
         v-if="isPrank"
@@ -245,6 +246,15 @@ onUnmounted(() => {
               <h3 class="font-bold text-base truncate mt-0.5">{{ announcement.title || '系统公告' }}</h3>
             </div>
           </div>
+          <button
+            type="button"
+            @click="emit('close')"
+            title="关闭"
+            aria-label="关闭公告"
+            class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition cursor-pointer"
+          >
+            <X class="w-4 h-4" />
+          </button>
         </div>
 
         <div class="p-5 space-y-4">
@@ -267,11 +277,18 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </Transition>
   </Teleport>
 </template>
 
 <style scoped>
+.ann-fade-leave-active {
+  transition: opacity 0.22s ease;
+}
+.ann-fade-leave-to {
+  opacity: 0;
+}
 @keyframes fatFishPop {
   0% { opacity: 0; transform: scale(0.12) rotate(-16deg) translateY(40px); }
   55% { opacity: 1; transform: scale(1.12) rotate(5deg) translateY(-8px); }
