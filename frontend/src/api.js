@@ -789,17 +789,41 @@ export const api = {
   },
 
   async getActiveAnnouncement() {
-    if (await detectMode()) return { announcement: null, auto_prank: null };
+    if (await detectMode()) return { announcement: null, auto_prank: null, quiz_feedback: null };
     try {
       const res = await fetch(`${API_BASE}/system/announcement`, {
         headers: getAuthHeaders()
       });
-      if (!res.ok) return { announcement: null, auto_prank: null };
+      if (!res.ok) return { announcement: null, auto_prank: null, quiz_feedback: null };
       const data = await res.json();
-      return { announcement: data.announcement || null, auto_prank: data.auto_prank || null };
+      return {
+        announcement: data.announcement || null,
+        auto_prank: data.auto_prank || null,
+        quiz_feedback: data.quiz_feedback || null
+      };
     } catch {
-      return { announcement: null, auto_prank: null };
+      return { announcement: null, auto_prank: null, quiz_feedback: null };
     }
+  },
+
+  async getQuizFeedbackConfig() {
+    const res = await fetch(`${API_BASE}/admin/quiz-feedback-config`, {
+      headers: getAuthHeaders({ 'Accept': 'application/json' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '获取刷题奖惩配置失败');
+    return data;
+  },
+
+  async updateQuizFeedbackConfig(payload) {
+    const res = await fetch(`${API_BASE}/admin/quiz-feedback-config`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '更新刷题奖惩配置失败');
+    return data;
   },
 
   async getPrankConfig() {

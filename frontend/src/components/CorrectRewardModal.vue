@@ -1,6 +1,6 @@
 <script setup>
 import { watch, onUnmounted } from 'vue';
-import { X, Sparkles, Flame, ArrowRight, BellOff } from 'lucide-vue-next';
+import { X, Sparkles, Flame, ArrowRight } from 'lucide-vue-next';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -9,7 +9,7 @@ const props = defineProps({
   hasNext: { type: Boolean, default: true }
 });
 
-const emit = defineEmits(['close', 'next', 'disable']);
+const emit = defineEmits(['close', 'next']);
 
 const handleKey = (e) => {
   if (!props.show) return;
@@ -51,11 +51,11 @@ onUnmounted(() => {
         @click.self="emit('close')"
       >
         <div
-          class="relative w-full max-w-[360px] rounded-3xl overflow-hidden bg-white dark:bg-slate-900 shadow-2xl border border-pink-200/80 dark:border-pink-900/50 reward-card-in"
+          class="relative w-full max-w-[460px] sm:max-w-[500px] rounded-3xl overflow-hidden bg-white dark:bg-slate-900 shadow-2xl border border-pink-200/80 dark:border-pink-900/50 reward-card-in"
           @click.stop
         >
-          <!-- 顶部精美立绘海报区 -->
-          <div class="relative w-full aspect-[4/4.6] bg-linear-to-b from-pink-50 to-rose-100 overflow-hidden">
+          <!-- 顶部大尺寸精美立绘海报区 -->
+          <div class="relative w-full aspect-[4/4.8] max-h-[72vh] bg-linear-to-b from-pink-50 to-rose-100 overflow-hidden">
             <img
               :src="reward.img"
               :alt="reward.name"
@@ -119,16 +119,8 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
-              <span>按 Enter 快捷下一题 · Esc 关闭</span>
-              <button
-                type="button"
-                @click="emit('disable')"
-                class="flex items-center gap-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
-              >
-                <BellOff class="w-3 h-3" />
-                <span>关闭奖励</span>
-              </button>
+            <div class="text-center text-[11px] text-slate-400">
+              <span>按 Enter 快捷下一题 · 按 Esc 关闭</span>
             </div>
           </div>
         </div>

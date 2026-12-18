@@ -75,6 +75,11 @@ const showMobileQr = ref(false);
 const serverUnavailable = ref(false);
 const activeAnnouncement = ref(null);
 const showAnnouncement = ref(false);
+const quizFeedback = ref({
+  reward_enabled: false,
+  punish_enabled: false,
+  spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+});
 const handleServerError = () => {
   serverUnavailable.value = true;
 };
@@ -103,6 +108,15 @@ const dismissAnnouncement = () => {
 };
 const handleAnnouncementPayload = (payload) => {
   if (!payload) return;
+  if (payload.quiz_feedback) {
+    quizFeedback.value = {
+      reward_enabled: !!payload.quiz_feedback.reward_enabled,
+      punish_enabled: !!payload.quiz_feedback.punish_enabled,
+      spooky_pool: Array.isArray(payload.quiz_feedback.spooky_pool) && payload.quiz_feedback.spooky_pool.length > 0
+        ? payload.quiz_feedback.spooky_pool
+        : ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+    };
+  }
   if (payload.announcement) {
     presentAnnouncement(payload.announcement);
   }
@@ -112,7 +126,7 @@ const handleAnnouncementPayload = (payload) => {
 };
 const handleAnnouncementEvent = (evt) => {
   if (evt && evt.detail) {
-    if ('announcement' in evt.detail || 'auto_prank' in evt.detail) {
+    if ('announcement' in evt.detail || 'auto_prank' in evt.detail || 'quiz_feedback' in evt.detail) {
       handleAnnouncementPayload(evt.detail);
     } else {
       presentAnnouncement(evt.detail);
@@ -286,6 +300,7 @@ onUnmounted(() => {
         :workbooks="workbooks"
         :initial-status="practiceInitialStatus"
         :initial-redo="practiceInitialRedo"
+        :quiz-feedback="quizFeedback"
         @switch-tab="currentTab = $event"
         @switch-workbook="selectWorkbook"
         @refresh-workbooks="loadWorkbooks"

@@ -72,6 +72,13 @@ const prankCfg = ref({
   title: '⚡ 突脸突击检查！',
   content: '抓到你了！别摸鱼，快回去认真刷政治选择题！'
 });
+const quizFeedbackCfg = ref({
+  reward_enabled: true,
+  punish_enabled: true,
+  target_scope: 'all',
+  include_admin: false,
+  spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+});
 
 const showToast = (msg, type = 'success') => {
   toastMsg.value = msg;
@@ -84,18 +91,20 @@ const showToast = (msg, type = 'success') => {
 const loadData = async () => {
   loading.value = true;
   try {
-    const [statsRes, settingsRes, usersRes, annRes, prankRes] = await Promise.all([
+    const [statsRes, settingsRes, usersRes, annRes, prankRes, qfRes] = await Promise.all([
       api.getAdminStats(),
       api.getAdminSettings(),
       api.getAdminUsers(),
       api.getAdminAnnouncements().catch(() => ({ announcements: [] })),
-      api.getPrankConfig().catch(() => null)
+      api.getPrankConfig().catch(() => null),
+      api.getQuizFeedbackConfig().catch(() => null)
     ]);
     if (statsRes && statsRes.stats) stats.value = statsRes.stats;
     if (settingsRes && settingsRes.settings) settings.value = settingsRes.settings;
     if (usersRes && usersRes.users) users.value = usersRes.users;
     if (annRes && annRes.announcements) announcements.value = annRes.announcements;
     if (prankRes && prankRes.config) prankCfg.value = prankRes.config;
+    if (qfRes && qfRes.config) quizFeedbackCfg.value = qfRes.config;
   } catch (err) {
     showToast(err.message || '加载后台数据失败，请确认是否具备超级管理员权限', 'error');
   } finally {
@@ -379,6 +388,7 @@ onMounted(() => {
       :users="users"
       :announcements="announcements"
       v-model:prank-config="prankCfg"
+      v-model:quiz-feedback-config="quizFeedbackCfg"
       :action-loading="actionLoading"
       @refresh="loadData"
       @toast="({ msg, type }) => showToast(msg, type)"

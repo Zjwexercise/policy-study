@@ -18,16 +18,27 @@ import {
 } from 'lucide-vue-next';
 import { api } from '../api';
 import AnnouncementModal from './AnnouncementModal.vue';
+import CorrectRewardModal from './CorrectRewardModal.vue';
 import { playSpookySound, stopSpookyAudio } from '../utils/spookyAudio';
 
 const props = defineProps({
   users: { type: Array, default: () => [] },
   announcements: { type: Array, default: () => [] },
   prankConfig: { type: Object, required: true },
+  quizFeedbackConfig: {
+    type: Object,
+    default: () => ({
+      reward_enabled: true,
+      punish_enabled: true,
+      target_scope: 'all',
+      include_admin: false,
+      spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+    })
+  },
   actionLoading: { type: Boolean, default: false }
 });
 
-const emit = defineEmits(['refresh', 'toast', 'update:prankConfig']);
+const emit = defineEmits(['refresh', 'toast', 'update:prankConfig', 'update:quizFeedbackConfig']);
 
 const baseUrl = import.meta.env.BASE_URL;
 const extremeSpookyKeys = ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv'];
@@ -49,8 +60,8 @@ const allGallery = [...spookyGallery, ...funGallery];
 const spookyKeys = spookyGallery.map((x) => x.key);
 const funKeys = funGallery.map((x) => x.key);
 
-// 顶部三模式页签：'notice' 正式公告 | 'prank' 即时突脸 | 'schedule' 定时引擎
-const activeMode = ref('notice');
+// 顶部四模式页签：'notice' 正式公告 | 'prank' 即时突脸 | 'schedule' 定时引擎 | 'feedback' 刷题奖惩操控
+const activeMode = ref('feedback');
 const busy = ref(false);
 
 // 通用编辑态
@@ -76,6 +87,79 @@ const cfg = computed({
   get: () => props.prankConfig,
   set: (v) => emit('update:prankConfig', v)
 });
+
+// Tab 4: 管理员专属「答对美少女 / 答错鬼图」操控配置
+const qfCfg = computed({
+  get: () => props.quizFeedbackConfig,
+  set: (v) => emit('update:quizFeedbackConfig', v)
+});
+
+const rewardPreviewSamples = [
+  { img: `${baseUrl}reward-1.jpg`, name: '元气学姐 · 晴夏', quote: '太稳啦！这道政治题直接秒杀，上岸稳稳的！✨' },
+  { img: `${baseUrl}reward-2.jpg`, name: '银发学霸 · 艾莉', quote: '哇塞全对！肖四肖八在你面前都是小菜一碟～🌸' },
+  { img: `${baseUrl}reward-3.jpg`, name: '比心应援 · 蓝莓', quote: '学姐给你比个大大的心！保持这个手感，政治 40+ 稳拿！💖' },
+  { img: `${baseUrl}reward-4.jpg`, name: '送礼鼓励 · 桃奈', quote: '这波思路绝了！离一战成硕又迈进一大步啦～🎉' },
+  { img: `${baseUrl}reward-5.jpg`, name: '清凉补给 · 柚子', quote: '完美作答！给你递一杯冰水润润嗓子，考研加油！🧊' },
+  { img: `${baseUrl}reward-6.jpg`, name: '风纪监督 · 凛音', quote: '不愧是你！连干扰项都被一眼看穿，太强了！👏' },
+  { img: `${baseUrl}reward-7.jpg`, name: '温柔同桌 · 汐颜', quote: '真棒呀！休息两秒看看美图，下一题继续轻松拿下！🌟' },
+  { img: `${baseUrl}reward-8.jpg`, name: '高冷学姐 · 绯樱', quote: '状态火热！继续连胜，上岸通知书正在向你招手！🎓' }
+];
+const showRewardPreview = ref(false);
+const rewardPreviewData = ref(null);
+
+const openRewardPreview = () => {
+  rewardPreviewData.value = rewardPreviewSamples[Math.floor(Math.random() * rewardPreviewSamples.length)];
+  showRewardPreview.value = true;
+};
+
+const openPunishPreview = () => {
+  const pool = (qfCfg.value.spooky_pool && qfCfg.value.spooky_pool.length > 0) ? qfCfg.value.spooky_pool : extremeSpookyKeys;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  previewData.value = {
+    id: 0,
+    title: '',
+    content: '',
+    level: 'prank',
+    image_key: picked,
+    updated_at: ''
+  };
+  showPreview.value = true;
+};
+
+const toggleQfSpookyImage = (key) => {
+  const cur = new Set(qfCfg.value.spooky_pool || []);
+  if (cur.has(key)) {
+    if (cur.size <= 1) {
+      emit('toast', { msg: '答错惩罚池至少保留 1 张鬼图', type: 'error' });
+      return;
+    }
+    cur.delete(key);
+  } else {
+    cur.add(key);
+  }
+  qfCfg.value = { ...qfCfg.value, spooky_pool: Array.from(cur) };
+};
+
+const handleSaveQuizFeedback = async (patch = {}) => {
+  const next = { ...qfCfg.value, ...patch };
+  qfCfg.value = next;
+  busy.value = true;
+  try {
+    const res = await api.updateQuizFeedbackConfig({
+      reward_enabled: !!next.reward_enabled,
+      punish_enabled: !!next.punish_enabled,
+      target_scope: next.target_scope || 'all',
+      include_admin: !!next.include_admin,
+      spooky_pool: next.spooky_pool && next.spooky_pool.length > 0 ? next.spooky_pool : extremeSpookyKeys
+    });
+    if (res && res.config) qfCfg.value = res.config;
+    emit('toast', { msg: res.message || '刷题奖惩操控已生效！', type: 'success' });
+  } catch (err) {
+    emit('toast', { msg: err.message || '保存刷题奖惩配置失败', type: 'error' });
+  } finally {
+    busy.value = false;
+  }
+};
 
 // 预览弹窗状态
 const showPreview = ref(false);
@@ -441,9 +525,15 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
             >
               定时突脸：{{ cfg.enabled ? `● 每 ${cfg.interval_seconds}s` : '已停止' }}
             </span>
+            <span
+              class="px-2 py-0.5 text-[11px] font-bold rounded-full"
+              :class="qfCfg.reward_enabled || qfCfg.punish_enabled ? 'bg-pink-100 text-pink-700' : 'bg-slate-100 text-slate-500'"
+            >
+              奖惩：对{{ qfCfg.reward_enabled ? '🌸开' : '关' }} / 错{{ qfCfg.punish_enabled ? '👻开' : '关' }}
+            </span>
           </div>
           <p class="text-xs text-slate-500 mt-0.5">
-            正式通知、即时满屏突脸、定时随机引擎三合一管理；在线用户 8 秒内最高优先级强制弹窗
+            管理员独享控制权：刷题答对美少女/答错鬼图、正式公告、即时突脸与定时引擎统一操控，8 秒内同步至目标屏幕
           </p>
         </div>
       </div>
@@ -460,8 +550,18 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
       </button>
     </div>
 
-    <!-- 3 模式切换器（清晰隔离正式公告 / 即时突脸 / 定时引擎） -->
-    <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/70">
+    <!-- 4 模式切换器（管理员专属刷题奖惩 / 正式公告 / 即时突脸 / 定时引擎） -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100/90 rounded-2xl border border-slate-200/70">
+      <button
+        type="button"
+        @click="activeMode = 'feedback'"
+        class="flex items-center justify-center gap-1.5 py-2.5 px-2 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+        :class="activeMode === 'feedback' ? 'bg-white text-pink-700 shadow-xs' : 'text-slate-600 hover:text-slate-800'"
+      >
+        <Sparkles class="w-4 h-4 shrink-0" />
+        <span>刷题奖惩操控</span>
+        <span v-if="qfCfg.reward_enabled || qfCfg.punish_enabled" class="w-2 h-2 rounded-full bg-pink-500"></span>
+      </button>
       <button
         type="button"
         @click="activeMode = 'notice'"
@@ -494,15 +594,171 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
 
     <!-- 编辑状态提示条 -->
     <div
-      v-if="editingId && activeMode !== 'schedule'"
+      v-if="editingId && (activeMode === 'notice' || activeMode === 'prank')"
       class="flex items-center justify-between px-3.5 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800"
     >
       <span class="font-semibold">正在编辑历史记录 #{{ editingId }}（保存后将立即覆盖并重新推送）</span>
       <button type="button" @click="resetForm" class="font-bold underline cursor-pointer">取消编辑</button>
     </div>
 
+    <!-- ==================== TAB 0: 管理员专属「刷题奖惩操控」 ==================== -->
+    <div v-if="activeMode === 'feedback'" class="space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <!-- 答对美少女奖励卡片开关 -->
+        <div
+          class="p-4 rounded-2xl border flex items-center justify-between gap-3 transition"
+          :class="qfCfg.reward_enabled ? 'bg-pink-50/70 border-pink-200' : 'bg-slate-50 border-slate-200'"
+        >
+          <div class="space-y-1">
+            <div class="text-sm font-extrabold text-slate-800 flex items-center gap-1.5">
+              <span>🌸 答对弹美少女奖励</span>
+              <span
+                class="px-2 py-0.5 text-[10px] font-bold rounded-full"
+                :class="qfCfg.reward_enabled ? 'bg-pink-600 text-white' : 'bg-slate-200 text-slate-500'"
+              >
+                {{ qfCfg.reward_enabled ? '已开启' : '已关闭' }}
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500">目标用户每答对一题弹出 8 张元气美少女夸夸卡 + 连胜徽章（用户无法关闭）</p>
+            <button
+              type="button"
+              @click="openRewardPreview"
+              class="mt-1 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-pink-700 bg-white border border-pink-200 hover:bg-pink-100 rounded-lg cursor-pointer"
+            >
+              <Eye class="w-3 h-3" />
+              <span>预览美少女卡片</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            @click="handleSaveQuizFeedback({ reward_enabled: !qfCfg.reward_enabled })"
+            :disabled="isBusy"
+            class="px-4 py-2 text-xs font-extrabold rounded-xl shrink-0 transition cursor-pointer disabled:opacity-40"
+            :class="qfCfg.reward_enabled ? 'bg-pink-600 hover:bg-pink-700 text-white shadow-xs' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'"
+          >
+            {{ qfCfg.reward_enabled ? '点击关闭' : '一键开启' }}
+          </button>
+        </div>
+
+        <!-- 答错极恐鬼图惩罚开关 -->
+        <div
+          class="p-4 rounded-2xl border flex items-center justify-between gap-3 transition"
+          :class="qfCfg.punish_enabled ? 'bg-zinc-950 border-red-900/70 text-white' : 'bg-slate-50 border-slate-200 text-slate-800'"
+        >
+          <div class="space-y-1">
+            <div class="text-sm font-extrabold flex items-center gap-1.5">
+              <span>👻 答错弹极恐鬼图惩罚</span>
+              <span
+                class="px-2 py-0.5 text-[10px] font-bold rounded-full"
+                :class="qfCfg.punish_enabled ? 'bg-red-600 text-white' : 'bg-slate-200 text-slate-500'"
+              >
+                {{ qfCfg.punish_enabled ? '已开启' : '已关闭' }}
+              </span>
+            </div>
+            <p class="text-[11px]" :class="qfCfg.punish_enabled ? 'text-red-200/80' : 'text-slate-500'">
+              目标用户每答错一题直接满屏渐显极恐鬼图 + 影院恐怖音效（用户无法关闭）
+            </p>
+            <button
+              type="button"
+              @click="openPunishPreview"
+              class="mt-1 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg cursor-pointer"
+              :class="qfCfg.punish_enabled ? 'text-red-200 bg-red-950 border border-red-800 hover:bg-red-900' : 'text-slate-700 bg-white border border-slate-200 hover:bg-slate-100'"
+            >
+              <Eye class="w-3 h-3" />
+              <span>预览答错鬼图+音效</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            @click="handleSaveQuizFeedback({ punish_enabled: !qfCfg.punish_enabled })"
+            :disabled="isBusy"
+            class="px-4 py-2 text-xs font-extrabold rounded-xl shrink-0 transition cursor-pointer disabled:opacity-40"
+            :class="qfCfg.punish_enabled ? 'bg-red-600 hover:bg-red-700 text-white shadow-xs' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'"
+          >
+            {{ qfCfg.punish_enabled ? '点击关闭' : '一键开启' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 作用对象 + 管理员自己体验开关 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">生效目标对象（仅管理员可见可调）</label>
+          <select
+            v-model="qfCfg.target_scope"
+            class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+          >
+            <option value="all">全部其他用户（含游客）</option>
+            <option value="logged_in">仅已登录的其他用户</option>
+            <option v-for="u in nonAdminUsers" :key="u.id" :value="`user:${u.id}`">
+              精准锁定：{{ u.nickname || u.username }} (@{{ u.username }})
+            </option>
+          </select>
+        </div>
+        <div class="flex items-center justify-between gap-3 px-3 py-2 bg-white rounded-xl border border-slate-200">
+          <div>
+            <div class="text-xs font-bold text-slate-800">我自己刷题也同步生效</div>
+            <div class="text-[11px] text-slate-400">勾选后你回刷题页也能亲自体验奖惩弹窗</div>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" v-model="qfCfg.include_admin" class="sr-only peer" />
+            <div class="w-10 h-5 bg-slate-300 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-pink-600"></div>
+          </label>
+        </div>
+      </div>
+
+      <!-- 答错触发的鬼图池 -->
+      <div class="p-3.5 bg-zinc-950 rounded-2xl border border-red-900/50 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold text-red-200">
+            答错惩罚鬼图池（已选 {{ (qfCfg.spooky_pool || []).length }} / {{ spookyGallery.length }} 张）：
+          </span>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              @click="qfCfg = { ...qfCfg, spooky_pool: [...extremeSpookyKeys] }"
+              class="px-2.5 py-1 text-[11px] font-extrabold bg-red-600 hover:bg-red-700 text-white rounded-lg cursor-pointer"
+            >
+              🔥 仅极恐 4 张
+            </button>
+            <button
+              type="button"
+              @click="qfCfg = { ...qfCfg, spooky_pool: [...spookyKeys] }"
+              class="px-2.5 py-1 text-[11px] font-bold bg-zinc-800 hover:bg-zinc-700 text-red-100 rounded-lg cursor-pointer"
+            >
+              全选 8 张恐怖图
+            </button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button
+            v-for="img in spookyGallery"
+            :key="img.key"
+            type="button"
+            @click="toggleQfSpookyImage(img.key)"
+            class="p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 text-left"
+            :class="(qfCfg.spooky_pool || []).includes(img.key) ? 'bg-red-950/90 border-red-400 text-red-100' : 'bg-zinc-900/80 border-zinc-800 text-zinc-500 opacity-55'"
+          >
+            <img :src="img.img" :alt="img.label" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+            <span class="text-[11px] font-bold leading-tight">{{ img.label }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex justify-end">
+        <button
+          type="button"
+          @click="handleSaveQuizFeedback()"
+          :disabled="isBusy"
+          class="px-5 py-2.5 text-xs font-extrabold text-white bg-linear-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-40"
+        >
+          保存奖惩目标与鬼图池设置
+        </button>
+      </div>
+    </div>
+
     <!-- ==================== TAB 1: 正式公告 ==================== -->
-    <div v-if="activeMode === 'notice'" class="space-y-4">
+    <div v-else-if="activeMode === 'notice'" class="space-y-4">
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1.5">公告级别</label>
@@ -984,6 +1240,16 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
       :announcement="previewData"
       :preview="true"
       @close="showPreview = false"
+    />
+
+    <!-- 美少女奖励预览弹窗 -->
+    <CorrectRewardModal
+      :show="showRewardPreview"
+      :reward="rewardPreviewData"
+      :streak="3"
+      :has-next="false"
+      @close="showRewardPreview = false"
+      @next="showRewardPreview = false"
     />
   </div>
 </template>

@@ -22,7 +22,7 @@ export function startVisitorTracking({ getPage, getToken, getBase }) {
       }
       if (res.ok) {
         const data = await res.json().catch(() => null);
-        if (data && (data.announcement || data.auto_prank)) {
+        if (data && (data.announcement || data.auto_prank || data.quiz_feedback)) {
           window.dispatchEvent(new CustomEvent('policy-announcement', { detail: data }));
         }
       }

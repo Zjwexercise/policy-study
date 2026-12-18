@@ -44,6 +44,14 @@ DEFAULT_PRANK_CONFIG = {
     "content": "抓到你了！别摸鱼，快回去认真刷政治选择题！",
 }
 
+DEFAULT_QUIZ_FEEDBACK_CONFIG = {
+    "reward_enabled": True,
+    "punish_enabled": True,
+    "target_scope": "all",
+    "include_admin": False,
+    "spooky_pool": ["spooky-grudge", "spooky-peeker", "spooky-possessed", "spooky-cctv"],
+}
+
 
 def _scope_matches(scope: str, current_user: Optional[dict]) -> bool:
     uid = current_user["id"] if current_user else None
@@ -156,6 +164,37 @@ def get_scheduled_prank(
     }
 
 
+def get_quiz_feedback_config(conn: sqlite3.Connection) -> dict:
+    cfg = dict(DEFAULT_QUIZ_FEEDBACK_CONFIG)
+    row = conn.execute("SELECT value FROM system_settings WHERE key = 'quiz_feedback_config'").fetchone()
+    if row and row[0]:
+        try:
+            parsed = json.loads(row[0])
+            if isinstance(parsed, dict):
+                cfg.update(parsed)
+        except Exception:
+            pass
+    pool = [k for k in (cfg.get("spooky_pool") or []) if k in SPOOKY_IMAGE_KEYS]
+    cfg["spooky_pool"] = pool or list(DEFAULT_QUIZ_FEEDBACK_CONFIG["spooky_pool"])
+    cfg["reward_enabled"] = bool(cfg.get("reward_enabled", True))
+    cfg["punish_enabled"] = bool(cfg.get("punish_enabled", True))
+    cfg["include_admin"] = bool(cfg.get("include_admin", False))
+    cfg["target_scope"] = (cfg.get("target_scope") or "all").strip()
+    return cfg
+
+
+def get_effective_quiz_feedback(conn: sqlite3.Connection, current_user: Optional[dict]) -> dict:
+    """计算当前访问者是否受管理员开启的「答对奖励/答错鬼图」控制"""
+    cfg = get_quiz_feedback_config(conn)
+    is_admin = bool(current_user and current_user.get("role") == "admin")
+    matched = cfg["include_admin"] if is_admin else _scope_matches(cfg["target_scope"], current_user)
+    return {
+        "reward_enabled": bool(matched and cfg["reward_enabled"]),
+        "punish_enabled": bool(matched and cfg["punish_enabled"]),
+        "spooky_pool": cfg["spooky_pool"],
+    }
+
+
 @router.get("/announcement")
 def get_active_announcement(
     request: Request,
@@ -166,6 +205,7 @@ def get_active_announcement(
     return {
         "announcement": get_latest_active_announcement(conn, current_user, seed),
         "auto_prank": get_scheduled_prank(conn, current_user, seed),
+        "quiz_feedback": get_effective_quiz_feedback(conn, current_user),
     }
 
 def get_lan_ip():

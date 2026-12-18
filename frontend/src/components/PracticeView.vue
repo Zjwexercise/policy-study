@@ -29,7 +29,6 @@ import NoteModal from './NoteModal.vue';
 import ConfirmModal from './ConfirmModal.vue';
 import CorrectRewardModal from './CorrectRewardModal.vue';
 import AnnouncementModal from './AnnouncementModal.vue';
-import { Ghost } from 'lucide-vue-next';
 import { currentLang, isThai, t } from '../i18n';
 import { translateQuestion } from '../translateService';
 import {
@@ -56,6 +55,14 @@ const props = defineProps({
   initialRedo: {
     type: Boolean,
     default: false
+  },
+  quizFeedback: {
+    type: Object,
+    default: () => ({
+      reward_enabled: false,
+      punish_enabled: false,
+      spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+    })
   }
 });
 
@@ -848,28 +855,14 @@ const REWARD_QUOTES = [
   '完美作答！给你递一杯冰水润润嗓子，考研加油！🧊',
   '不愧是你！连干扰项都被一眼看穿，太强了！👏'
 ];
-const rewardEnabled = ref(localStorage.getItem('policy_reward_cheer_enabled') !== 'false');
 const showRewardModal = ref(false);
 const activeReward = ref(null);
 const correctStreak = ref(0);
 let lastRewardIdx = -1;
 
-const toggleRewardCheer = () => {
-  rewardEnabled.value = !rewardEnabled.value;
-  try { localStorage.setItem('policy_reward_cheer_enabled', String(rewardEnabled.value)); } catch (e) {}
-  showToast(rewardEnabled.value ? '🌸 已开启答对夸夸奖励：每答对一题弹出元气鼓励！' : '🔕 已关闭答对夸夸奖励弹窗');
-};
-
-const disableRewardFromModal = () => {
-  showRewardModal.value = false;
-  rewardEnabled.value = false;
-  try { localStorage.setItem('policy_reward_cheer_enabled', 'false'); } catch (e) {}
-  showToast('🔕 已关闭答对夸夸奖励（顶部工具栏可随时重新开启）');
-};
-
 const triggerCorrectReward = () => {
   correctStreak.value += 1;
-  if (!rewardEnabled.value) return;
+  if (!props.quizFeedback?.reward_enabled) return;
   let idx = Math.floor(Math.random() * REWARD_CARDS.length);
   if (REWARD_CARDS.length > 1 && idx === lastRewardIdx) {
     idx = (idx + 1) % REWARD_CARDS.length;
@@ -886,30 +879,20 @@ const handleRewardNext = () => {
   nextQuestion();
 };
 
-// 答错极恐鬼图惩罚机制（与答对美少女奖励配对，默认开启，支持随时一键开关）
-const PUNISH_SPOOKY_KEYS = [
-  'spooky-grudge',
-  'spooky-peeker',
-  'spooky-possessed',
-  'spooky-cctv',
-  'spooky-ghost'
-];
-const punishEnabled = ref(localStorage.getItem('policy_wrong_punish_enabled') !== 'false');
+// 答错极恐鬼图惩罚机制（仅由管理员后台权限控制）
+const DEFAULT_PUNISH_KEYS = ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv'];
 const showPunishModal = ref(false);
 const activePunish = ref(null);
 let lastPunishIdx = -1;
 
-const toggleWrongPunish = () => {
-  punishEnabled.value = !punishEnabled.value;
-  try { localStorage.setItem('policy_wrong_punish_enabled', String(punishEnabled.value)); } catch (e) {}
-  showToast(punishEnabled.value ? '👻 已开启答错鬼图惩罚：每答错一题触发极恐贴脸 + 恐怖音效！' : '🕊️ 已关闭答错鬼图惩罚');
-};
-
 const triggerWrongPunish = () => {
-  if (!punishEnabled.value) return;
-  let idx = Math.floor(Math.random() * PUNISH_SPOOKY_KEYS.length);
-  if (PUNISH_SPOOKY_KEYS.length > 1 && idx === lastPunishIdx) {
-    idx = (idx + 1) % PUNISH_SPOOKY_KEYS.length;
+  if (!props.quizFeedback?.punish_enabled) return;
+  const pool = Array.isArray(props.quizFeedback?.spooky_pool) && props.quizFeedback.spooky_pool.length > 0
+    ? props.quizFeedback.spooky_pool
+    : DEFAULT_PUNISH_KEYS;
+  let idx = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && idx === lastPunishIdx) {
+    idx = (idx + 1) % pool.length;
   }
   lastPunishIdx = idx;
   activePunish.value = {
@@ -917,7 +900,7 @@ const triggerWrongPunish = () => {
     title: '',
     content: '',
     level: 'prank',
-    image_key: PUNISH_SPOOKY_KEYS[idx],
+    image_key: pool[idx],
     updated_at: ''
   };
   showPunishModal.value = true;
@@ -1159,36 +1142,6 @@ onUnmounted(() => {
             <CheckSquare class="w-3.5 h-3.5" :class="{ 'text-emerald-600': !singleAutoSubmit }" />
             <span class="hidden sm:inline">{{ singleAutoSubmit ? '单选即选即答' : '单选Enter提交' }}</span>
             <span class="sm:hidden">{{ singleAutoSubmit ? '即答' : 'Enter' }}</span>
-          </button>
-
-          <!-- 答对美少女奖励开关 -->
-          <button
-            @click="toggleRewardCheer"
-            class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition cursor-pointer select-none"
-            :class="[
-              rewardEnabled
-                ? 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100 shadow-2xs'
-                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
-            ]"
-            :title="rewardEnabled ? '已开启：每答对一题弹出元气美少女夸夸鼓励卡片（点击关闭）' : '已关闭：点击开启答对元气美少女奖励'"
-          >
-            <Sparkles class="w-3.5 h-3.5" :class="{ 'text-pink-500': rewardEnabled }" />
-            <span>{{ rewardEnabled ? '答对奖励:开' : '答对奖励:关' }}</span>
-          </button>
-
-          <!-- 答错鬼图惩罚开关 -->
-          <button
-            @click="toggleWrongPunish"
-            class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition cursor-pointer select-none"
-            :class="[
-              punishEnabled
-                ? 'bg-zinc-900 border-red-800 text-red-300 hover:bg-zinc-800 shadow-2xs'
-                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
-            ]"
-            :title="punishEnabled ? '已开启：每答错一题触发满屏极恐鬼图 + 恐怖音效惩罚（点击关闭）' : '已关闭：点击开启答错鬼图惩罚'"
-          >
-            <Ghost class="w-3.5 h-3.5" :class="{ 'text-red-400': punishEnabled }" />
-            <span>{{ punishEnabled ? '答错鬼图:开' : '答错鬼图:关' }}</span>
           </button>
 
           <!-- 答题卡抽屉触发 -->
@@ -1735,7 +1688,6 @@ onUnmounted(() => {
       :has-next="currentIndex < questions.length - 1"
       @close="showRewardModal = false"
       @next="handleRewardNext"
-      @disable="disableRewardFromModal"
     />
 
     <!-- 答错极恐鬼图惩罚全屏弹窗 -->

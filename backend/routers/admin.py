@@ -11,7 +11,12 @@ from pydantic import BaseModel, Field
 from database import get_db
 from routers.auth import get_current_admin, hash_password
 from routers.traffic import PAGES, browser_label, is_ip_banned
-from routers.system import PRANK_IMAGE_KEYS, get_prank_scheduler_config
+from routers.system import (
+    PRANK_IMAGE_KEYS,
+    SPOOKY_IMAGE_KEYS,
+    get_prank_scheduler_config,
+    get_quiz_feedback_config,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -96,8 +101,18 @@ class PrankSchedulerConfigRequest(BaseModel):
     image_mode: str = Field(default="random", pattern="^(random|fixed)$")
     selected_images: list[str] = Field(default_factory=lambda: list(PRANK_IMAGE_KEYS))
     target_scope: str = Field(default="all", max_length=40)
-    title: str = Field(default="⚡ 突脸突击检查！", min_length=1, max_length=80)
-    content: str = Field(default="抓到你了！别摸鱼，快回去认真刷政治选择题！", min_length=1, max_length=500)
+    title: str = Field(default="⚡ 突脸突击检查！", max_length=80)
+    content: str = Field(default="", max_length=500)
+
+
+class QuizFeedbackConfigRequest(BaseModel):
+    reward_enabled: bool = Field(default=True)
+    punish_enabled: bool = Field(default=True)
+    target_scope: str = Field(default="all", max_length=40)
+    include_admin: bool = Field(default=False)
+    spooky_pool: list[str] = Field(
+        default_factory=lambda: ["spooky-grudge", "spooky-peeker", "spooky-possessed", "spooky-cctv"]
+    )
 
 @router.get("/stats")
 def get_admin_stats(
@@ -578,6 +593,43 @@ def update_admin_prank_config(
         "success": True,
         "config": cfg,
         "message": f"定时突脸已{'开启' if cfg['enabled'] else '停止'}（每 {cfg['interval_seconds']} 秒触发一次）"
+    }
+
+
+@router.get("/quiz-feedback-config")
+def get_admin_quiz_feedback_config(
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    return {"success": True, "config": get_quiz_feedback_config(conn)}
+
+
+@router.post("/quiz-feedback-config")
+def update_admin_quiz_feedback_config(
+    req: QuizFeedbackConfigRequest,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    pool = [k for k in req.spooky_pool if k in SPOOKY_IMAGE_KEYS]
+    if not pool:
+        raise HTTPException(status_code=400, detail="请至少保留 1 张答错惩罚鬼图")
+    cfg = {
+        "reward_enabled": bool(req.reward_enabled),
+        "punish_enabled": bool(req.punish_enabled),
+        "target_scope": _normalize_scope(req.target_scope),
+        "include_admin": bool(req.include_admin),
+        "spooky_pool": pool,
+    }
+    conn.execute("""
+        INSERT INTO system_settings (key, value, description, updated_at)
+        VALUES ('quiz_feedback_config', ?, '管理员专属刷题答对奖励与答错鬼图控制', CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+    """, (json.dumps(cfg, ensure_ascii=False),))
+    conn.commit()
+    return {
+        "success": True,
+        "config": cfg,
+        "message": f"刷题奖惩操控已生效：答对美少女[{'开' if cfg['reward_enabled'] else '关'}] / 答错鬼图[{'开' if cfg['punish_enabled'] else '关'}]"
     }
 
 
