@@ -41,12 +41,25 @@ const props = defineProps({
 const emit = defineEmits(['refresh', 'toast', 'update:prankConfig', 'update:quizFeedbackConfig']);
 
 const baseUrl = import.meta.env.BASE_URL;
-const extremeSpookyKeys = ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv'];
+const extremeSpookyKeys = [
+  'spooky-possessed',
+  'spooky-exorcist',
+  'spooky-nun',
+  'spooky-grudge',
+  'spooky-peeker',
+  'spooky-cctv',
+  'spooky-penny',
+  'spooky-annabelle'
+];
 const spookyGallery = [
+  { key: 'spooky-possessed', label: '🔥 附身裂笑', tag: '极恐', img: `${baseUrl}spooky-possessed.png` },
+  { key: 'spooky-exorcist', label: '🔥 恶灵血口', tag: '极恐', img: `${baseUrl}spooky-exorcist.png` },
+  { key: 'spooky-nun', label: '🔥 鬼修女', tag: '极恐', img: `${baseUrl}spooky-nun.png` },
   { key: 'spooky-grudge', label: '🔥 咒怨贴脸', tag: '极恐', img: `${baseUrl}spooky-grudge.png` },
   { key: 'spooky-peeker', label: '🔥 门缝伪人', tag: '极恐', img: `${baseUrl}spooky-peeker.png` },
-  { key: 'spooky-possessed', label: '🔥 附身裂笑', tag: '极恐', img: `${baseUrl}spooky-possessed.png` },
   { key: 'spooky-cctv', label: '🔥 夜视监控', tag: '极恐', img: `${baseUrl}spooky-cctv.png` },
+  { key: 'spooky-penny', label: '🔥 暗黑小丑', tag: '极恐', img: `${baseUrl}spooky-penny.png` },
+  { key: 'spooky-annabelle', label: '🔥 诡异娃娃', tag: '极恐', img: `${baseUrl}spooky-annabelle.png` },
   { key: 'spooky-ghost', label: '午夜鬼影', tag: '恐怖', img: `${baseUrl}spooky-ghost.png` },
   { key: 'spooky-eyes', label: '桌底窥视', tag: '恐怖', img: `${baseUrl}spooky-eyes.png` },
   { key: 'spooky-shadow', label: '死寂人偶', tag: '恐怖', img: `${baseUrl}spooky-shadow.png` },
@@ -719,14 +732,14 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
               @click="qfCfg = { ...qfCfg, spooky_pool: [...extremeSpookyKeys] }"
               class="px-2.5 py-1 text-[11px] font-extrabold bg-red-600 hover:bg-red-700 text-white rounded-lg cursor-pointer"
             >
-              🔥 仅极恐 4 张
+              🔥 仅极恐 {{ extremeSpookyKeys.length }} 张
             </button>
             <button
               type="button"
               @click="qfCfg = { ...qfCfg, spooky_pool: [...spookyKeys] }"
               class="px-2.5 py-1 text-[11px] font-bold bg-zinc-800 hover:bg-zinc-700 text-red-100 rounded-lg cursor-pointer"
             >
-              全选 8 张恐怖图
+              全选 {{ spookyKeys.length }} 张恐怖图
             </button>
           </div>
         </div>
@@ -1078,7 +1091,7 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-slate-700">参与定时图池（已选 {{ (cfg.selected_images || []).length }} / {{ allGallery.length }}）：</span>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" @click="setPoolPreset('extreme')" class="px-2.5 py-1 text-[11px] font-extrabold bg-red-600 text-white hover:bg-red-700 rounded-lg cursor-pointer shadow-2xs">🔥 仅极恐 4 张</button>
+            <button type="button" @click="setPoolPreset('extreme')" class="px-2.5 py-1 text-[11px] font-extrabold bg-red-600 text-white hover:bg-red-700 rounded-lg cursor-pointer shadow-2xs">🔥 仅极恐 {{ extremeSpookyKeys.length }} 张</button>
             <button type="button" @click="setPoolPreset('spooky')" class="px-2.5 py-1 text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer">👻 全部恐怖 {{ spookyKeys.length }} 张</button>
             <button type="button" @click="setPoolPreset('fun')" class="px-2.5 py-1 text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 rounded-lg cursor-pointer">🐟 仅搞怪动漫</button>
             <button type="button" @click="setPoolPreset('all')" class="px-2.5 py-1 text-[11px] font-bold bg-slate-200/70 text-slate-700 hover:bg-slate-200 rounded-lg cursor-pointer">✨ 全选 {{ allGallery.length }} 张</button>

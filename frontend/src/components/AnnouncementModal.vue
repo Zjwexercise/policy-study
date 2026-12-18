@@ -17,6 +17,46 @@ const isSpooky = computed(() => (props.announcement?.image_key || '').startsWith
 
 const prankTheme = computed(() => {
   const key = props.announcement?.image_key || 'fat-fish';
+  if (key === 'spooky-exorcist') {
+    return {
+      img: `${baseUrl}spooky-exorcist.png`,
+      badge: '🩸 恶灵血口',
+      badgeCls: 'bg-red-950/90 text-red-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
+      btnText: '关闭'
+    };
+  }
+  if (key === 'spooky-nun') {
+    return {
+      img: `${baseUrl}spooky-nun.png`,
+      badge: '⛪ 鬼修女',
+      badgeCls: 'bg-zinc-950/90 text-slate-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-zinc-950/85 hover:bg-zinc-900 text-slate-100',
+      btnText: '关闭'
+    };
+  }
+  if (key === 'spooky-penny') {
+    return {
+      img: `${baseUrl}spooky-penny.png`,
+      badge: '🤡 暗黑小丑',
+      badgeCls: 'bg-red-950/90 text-red-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
+      btnText: '关闭'
+    };
+  }
+  if (key === 'spooky-annabelle') {
+    return {
+      img: `${baseUrl}spooky-annabelle.png`,
+      badge: '🎎 诡异娃娃',
+      badgeCls: 'bg-zinc-950/90 text-slate-100',
+      imgCls: 'spooky-creep',
+      btnCls: 'bg-zinc-950/85 hover:bg-zinc-900 text-slate-100',
+      btnText: '关闭'
+    };
+  }
   if (key === 'spooky-grudge') {
     return {
       img: `${baseUrl}spooky-grudge.png`,

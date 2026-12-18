@@ -77,7 +77,7 @@ const quizFeedbackCfg = ref({
   punish_enabled: true,
   target_scope: 'all',
   include_admin: false,
-  spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+  spooky_pool: ['spooky-possessed', 'spooky-exorcist', 'spooky-nun', 'spooky-grudge', 'spooky-peeker', 'spooky-cctv', 'spooky-penny', 'spooky-annabelle']
 });
 
 const showToast = (msg, type = 'success') => {

@@ -18,10 +18,14 @@ from routers.auth import get_optional_user_from_header, get_client_ip
 router = APIRouter(prefix="/api/system", tags=["system"])
 
 SPOOKY_IMAGE_KEYS = [
+    "spooky-possessed",
+    "spooky-exorcist",
+    "spooky-nun",
     "spooky-grudge",
     "spooky-peeker",
-    "spooky-possessed",
     "spooky-cctv",
+    "spooky-penny",
+    "spooky-annabelle",
     "spooky-ghost",
     "spooky-eyes",
     "spooky-shadow",
@@ -49,7 +53,16 @@ DEFAULT_QUIZ_FEEDBACK_CONFIG = {
     "punish_enabled": True,
     "target_scope": "all",
     "include_admin": False,
-    "spooky_pool": ["spooky-grudge", "spooky-peeker", "spooky-possessed", "spooky-cctv"],
+    "spooky_pool": [
+        "spooky-possessed",
+        "spooky-exorcist",
+        "spooky-nun",
+        "spooky-grudge",
+        "spooky-peeker",
+        "spooky-cctv",
+        "spooky-penny",
+        "spooky-annabelle",
+    ],
 }
 
 

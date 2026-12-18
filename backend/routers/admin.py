@@ -111,7 +111,16 @@ class QuizFeedbackConfigRequest(BaseModel):
     target_scope: str = Field(default="all", max_length=40)
     include_admin: bool = Field(default=False)
     spooky_pool: list[str] = Field(
-        default_factory=lambda: ["spooky-grudge", "spooky-peeker", "spooky-possessed", "spooky-cctv"]
+        default_factory=lambda: [
+            "spooky-possessed",
+            "spooky-exorcist",
+            "spooky-nun",
+            "spooky-grudge",
+            "spooky-peeker",
+            "spooky-cctv",
+            "spooky-penny",
+            "spooky-annabelle",
+        ]
     )
 
 @router.get("/stats")
