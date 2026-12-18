@@ -17,124 +17,15 @@ const isSpooky = computed(() => (props.announcement?.image_key || '').startsWith
 
 const prankTheme = computed(() => {
   const key = props.announcement?.image_key || 'fat-fish';
-  if (key === 'spooky-exorcist') {
+  if (key.startsWith('spooky-')) {
+    const safeKey = key === 'spooky-random' ? 'spooky-possessed' : key;
     return {
-      img: `${baseUrl}spooky-exorcist.png`,
-      badge: '🩸 恶灵血口',
+      img: `${baseUrl}${safeKey}.png`,
+      badge: '👻 极恐突脸',
       badgeCls: 'bg-red-950/90 text-red-100',
-      imgCls: 'spooky-creep',
+      imgCls: 'spooky-jolt',
       btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
       btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-nun') {
-    return {
-      img: `${baseUrl}spooky-nun.png`,
-      badge: '⛪ 鬼修女',
-      badgeCls: 'bg-zinc-950/90 text-slate-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-zinc-950/85 hover:bg-zinc-900 text-slate-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-penny') {
-    return {
-      img: `${baseUrl}spooky-penny.png`,
-      badge: '🤡 暗黑小丑',
-      badgeCls: 'bg-red-950/90 text-red-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-annabelle') {
-    return {
-      img: `${baseUrl}spooky-annabelle.png`,
-      badge: '🎎 诡异娃娃',
-      badgeCls: 'bg-zinc-950/90 text-slate-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-zinc-950/85 hover:bg-zinc-900 text-slate-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-grudge') {
-    return {
-      img: `${baseUrl}spooky-grudge.png`,
-      badge: '🖤 咒怨贴脸',
-      badgeCls: 'bg-red-950/90 text-red-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-peeker') {
-    return {
-      img: `${baseUrl}spooky-peeker.png`,
-      badge: '🚪 门缝伪人',
-      badgeCls: 'bg-red-950/90 text-red-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-possessed') {
-    return {
-      img: `${baseUrl}spooky-possessed.png`,
-      badge: '🩸 附身裂笑',
-      badgeCls: 'bg-red-950/90 text-red-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-cctv') {
-    return {
-      img: `${baseUrl}spooky-cctv.png`,
-      badge: '📹 夜视监控',
-      badgeCls: 'bg-emerald-950/90 text-emerald-100',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-emerald-950/85 hover:bg-emerald-900 text-emerald-100',
-      btnText: '关闭'
-    };
-  }
-  if (key === 'spooky-eyes') {
-    return {
-      img: `${baseUrl}spooky-eyes.png`,
-      badge: '👁️ 桌底窥视 · 高能预警',
-      badgeCls: 'bg-red-900/80 text-red-100 border border-red-500/40',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100 border-red-500/40',
-      btnText: '👁️ 别盯着我！关闭回去刷题'
-    };
-  }
-  if (key === 'spooky-shadow') {
-    return {
-      img: `${baseUrl}spooky-shadow.png`,
-      badge: '🎎 死寂人偶 · 高能预警',
-      badgeCls: 'bg-zinc-900/80 text-slate-100 border border-slate-500/40',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-zinc-900/85 hover:bg-zinc-800 text-slate-100 border-slate-500/40',
-      btnText: '🎎 快关掉！马上专心刷题'
-    };
-  }
-  if (key === 'spooky-smile') {
-    return {
-      img: `${baseUrl}spooky-smile.png`,
-      badge: '🤡 贴脸小丑 · 高能预警',
-      badgeCls: 'bg-rose-950/80 text-rose-100 border border-rose-500/40',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-rose-950/85 hover:bg-rose-900 text-rose-100 border-rose-500/40',
-      btnText: '😱 溜了溜了，回去认真刷题'
-    };
-  }
-  if (key === 'spooky-ghost') {
-    return {
-      img: `${baseUrl}spooky-ghost.png`,
-      badge: '👻 午夜鬼影 · 高能预警',
-      badgeCls: 'bg-red-900/80 text-red-100 border border-red-500/40',
-      imgCls: 'spooky-creep',
-      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100 border-red-500/40',
-      btnText: '😱 吓一跳！赶紧回去刷题压压惊'
     };
   }
   if (key === 'anime-ninja') {

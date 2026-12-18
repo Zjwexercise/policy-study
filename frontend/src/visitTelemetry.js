@@ -5,6 +5,7 @@ export function startVisitorTracking({ getPage, getToken, getBase }) {
   try { session = sessionStorage.getItem('site_visit_session'); if (!session) { session = makeId(); sessionStorage.setItem('site_visit_session', session); } }
   catch { session = makeId(); }
   let viewId = makeId();
+  let knownAppVersion = '';
   function pulse(forceHidden = false) {
     const base = getBase();
     if (!base) return;
@@ -22,6 +23,15 @@ export function startVisitorTracking({ getPage, getToken, getBase }) {
       }
       if (res.ok) {
         const data = await res.json().catch(() => null);
+        if (data?.app_version) {
+          if (!knownAppVersion) {
+            knownAppVersion = data.app_version;
+          } else if (knownAppVersion !== data.app_version) {
+            // 检测到服务端发布了新版前端，自动刷新页面以同步最新图片与功能，防止旧缓存回退到大肥鱼
+            window.location.reload();
+            return;
+          }
+        }
         if (data && (data.announcement || data.auto_prank || data.quiz_feedback)) {
           window.dispatchEvent(new CustomEvent('policy-announcement', { detail: data }));
         }

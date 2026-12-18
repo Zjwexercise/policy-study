@@ -3,6 +3,8 @@ from contextlib import closing
 import hashlib
 import ipaddress
 import logging
+import os
+import re
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
@@ -121,6 +123,29 @@ class VisitPulse(BaseModel):
     visible: bool = True
 
 
+_app_version_cache = {"val": "", "ts": 0.0}
+
+
+def get_app_version() -> str:
+    now = time.time()
+    if _app_version_cache["val"] and now - _app_version_cache["ts"] < 10:
+        return _app_version_cache["val"]
+    try:
+        idx_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "..", "frontend", "dist", "index.html"
+        )
+        with open(idx_path, "r", encoding="utf-8") as f:
+            m = re.search(r"index-([A-Za-z0-9_-]+)\.js", f.read())
+            if m:
+                _app_version_cache["val"] = m.group(1)
+                _app_version_cache["ts"] = now
+                return m.group(1)
+    except Exception:
+        pass
+    return _app_version_cache["val"] or ""
+
+
 @router.post('/api/visit/pulse')
 def visit_pulse(payload: VisitPulse, request: Request, conn: sqlite3.Connection = Depends(get_db)):
     if payload.page not in PAGES:
@@ -152,7 +177,13 @@ def visit_pulse(payload: VisitPulse, request: Request, conn: sqlite3.Connection 
     ann = get_latest_active_announcement(conn, cur_user, seed)
     auto_prank = get_scheduled_prank(conn, cur_user, seed)
     quiz_feedback = get_effective_quiz_feedback(conn, cur_user)
-    return {'success': True, 'announcement': ann, 'auto_prank': auto_prank, 'quiz_feedback': quiz_feedback}
+    return {
+        'success': True,
+        'app_version': get_app_version(),
+        'announcement': ann,
+        'auto_prank': auto_prank,
+        'quiz_feedback': quiz_feedback,
+    }
 
 
 def browser_label(ua):
