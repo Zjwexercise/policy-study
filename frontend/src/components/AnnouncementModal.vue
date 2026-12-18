@@ -1,5 +1,5 @@
 <script setup>
-import { computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Bell, AlertTriangle, Megaphone, X } from 'lucide-vue-next';
 import { initSpookyAudioUnlock, playSpookySound, stopSpookyAudio } from '../utils/spookyAudio';
 
@@ -205,17 +205,33 @@ const setPageLock = (locked) => {
   }
 };
 
+const showSpookyClose = ref(false);
+let spookyCloseTimer = null;
+
+const clearSpookyCloseTimer = () => {
+  if (spookyCloseTimer) {
+    clearTimeout(spookyCloseTimer);
+    spookyCloseTimer = null;
+  }
+};
+
 onMounted(() => {
   initSpookyAudioUnlock();
 });
 
 watch(
-  () => Boolean(props.show && props.announcement),
-  (active) => {
+  () => [Boolean(props.show && props.announcement), props.announcement?.id, props.announcement?.image_key],
+  ([active]) => {
     setPageLock(active);
+    clearSpookyCloseTimer();
     if (active && isPrank.value && isSpooky.value) {
+      showSpookyClose.value = false;
       playSpookySound(props.announcement?.image_key || 'spooky-ghost');
+      spookyCloseTimer = setTimeout(() => {
+        showSpookyClose.value = true;
+      }, 1500);
     } else {
+      showSpookyClose.value = true;
       stopSpookyAudio();
     }
   },
@@ -224,6 +240,7 @@ watch(
 
 onUnmounted(() => {
   setPageLock(false);
+  clearSpookyCloseTimer();
   stopSpookyAudio();
 });
 </script>
@@ -240,11 +257,11 @@ onUnmounted(() => {
         @wheel.prevent
         @touchmove.self.prevent
       >
-      <!-- 搞怪 / 动漫 / 恐怖：真·全屏占满屏幕（恐怖图支持缓慢渐变覆盖全屏 + 右上角 X 关闭） -->
+      <!-- 搞怪 / 动漫 / 恐怖：真·全屏占满屏幕（恐怖图瞬间突脸闪爆 + 1.5秒后弹出右上角 X） -->
       <div
         v-if="isPrank"
         class="fixed inset-0 w-screen h-screen overflow-hidden select-text bg-black"
-        :class="isSpooky ? 'spooky-fade-in' : 'fat-fish-pop'"
+        :class="isSpooky ? 'spooky-jumpscare' : 'fat-fish-pop'"
         @click.stop
       >
         <!-- 全屏铺满突脸大图 -->
@@ -252,7 +269,7 @@ onUnmounted(() => {
           :src="prankTheme.img"
           alt="突脸图片"
           class="absolute inset-0 w-full h-full object-cover object-center"
-          :class="prankTheme.imgCls"
+          :class="isSpooky ? 'spooky-jolt' : prankTheme.imgCls"
         />
 
         <!-- 上下轻微暗角渐变（仅普通搞怪图显示，恐怖模式保留纯净满屏画面） -->
@@ -261,17 +278,20 @@ onUnmounted(() => {
           class="absolute inset-0 bg-linear-to-b from-black/65 via-transparent to-black/80 pointer-events-none"
         ></div>
 
-        <!-- 右上角 X 快捷关闭按钮（纯图标无字迹） -->
-        <button
-          type="button"
-          @click="emit('close')"
-          title="关闭"
-          aria-label="关闭弹窗"
-          class="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 w-11 h-11 rounded-full flex items-center justify-center shadow-2xl transition active:scale-90 cursor-pointer"
-          :class="isSpooky ? 'bg-black/35 hover:bg-black/75 text-white/70 hover:text-white border border-white/15 backdrop-blur-xs' : 'bg-black/55 hover:bg-black/80 text-white/90 hover:text-white border border-white/30 backdrop-blur-md'"
-        >
-          <X class="w-5 h-5" />
-        </button>
+        <!-- 右上角 X 快捷关闭按钮（恐怖模式 1.5 秒后才弹出） -->
+        <Transition name="close-pop">
+          <button
+            v-if="!isSpooky || showSpookyClose"
+            type="button"
+            @click="emit('close')"
+            title="关闭"
+            aria-label="关闭弹窗"
+            class="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 w-11 h-11 rounded-full flex items-center justify-center shadow-2xl transition active:scale-90 cursor-pointer"
+            :class="isSpooky ? 'bg-black/50 hover:bg-black/80 text-white/85 hover:text-white border border-white/25 backdrop-blur-xs' : 'bg-black/55 hover:bg-black/80 text-white/90 hover:text-white border border-white/30 backdrop-blur-md'"
+          >
+            <X class="w-5 h-5" />
+          </button>
+        </Transition>
 
         <!-- 顶部悬浮标题（恐怖模式彻底隐藏，零字迹） -->
         <div v-if="!isSpooky" class="relative z-10 pt-8 sm:pt-10 px-5 text-center space-y-2">
@@ -379,21 +399,29 @@ onUnmounted(() => {
   0%, 100% { transform: scale(1.03) rotate(-2deg); }
   50% { transform: scale(1.08) rotate(2.5deg); }
 }
-@keyframes spookyFadeIn {
-  0% { opacity: 0; filter: brightness(0.3) contrast(1.4); }
-  55% { opacity: 0.78; filter: brightness(0.9) contrast(1.2); }
-  72% { opacity: 1; filter: brightness(1.55) contrast(1.35); }
-  82% { opacity: 0.94; filter: brightness(0.85) contrast(1.2); }
-  100% { opacity: 1; filter: brightness(1) contrast(1.08); }
+.close-pop-enter-active {
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1.3, 0.36, 1);
 }
-@keyframes spookyCreep {
-  0% { transform: scale(1.0) translate(0, 0); filter: brightness(0.86) contrast(1.1); }
-  40% { transform: scale(1.09) translate(-3px, 2px); filter: brightness(1.05) contrast(1.2); }
-  70% { transform: scale(1.13) translate(2px, -2px); filter: brightness(0.95) contrast(1.18); }
-  100% { transform: scale(1.04) translate(0, 0); filter: brightness(0.9) contrast(1.12); }
+.close-pop-enter-from {
+  opacity: 0;
+  transform: scale(0.6);
+}
+@keyframes spookyJumpscare {
+  0% { opacity: 1; transform: scale(1.48); filter: brightness(2.5) contrast(1.55); }
+  16% { opacity: 1; transform: scale(0.97) rotate(-2.4deg); filter: brightness(1.35) contrast(1.3); }
+  32% { transform: scale(1.14) rotate(2.4deg); filter: brightness(0.9) contrast(1.25); }
+  50% { transform: scale(1.02) rotate(-1.6deg); filter: brightness(1.2) contrast(1.2); }
+  72% { transform: scale(1.07) rotate(1.1deg); filter: brightness(0.95) contrast(1.15); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); filter: brightness(1) contrast(1.08); }
+}
+@keyframes spookyJolt {
+  0%, 100% { transform: scale(1.04) translate(0, 0); filter: brightness(0.95) contrast(1.14); }
+  20% { transform: scale(1.11) translate(-4px, 3px); filter: brightness(1.12) contrast(1.24); }
+  45% { transform: scale(1.07) translate(4px, -3px); filter: brightness(0.9) contrast(1.16); }
+  70% { transform: scale(1.13) translate(-3px, -2px); filter: brightness(1.08) contrast(1.22); }
 }
 .fat-fish-pop { animation: fatFishPop 0.52s cubic-bezier(0.22, 1.35, 0.36, 1) forwards; }
 .fat-fish-wobble { animation: fatFishWobble 1.8s ease-in-out infinite; }
-.spooky-fade-in { animation: spookyFadeIn 1.75s cubic-bezier(0.25, 0.1, 0.25, 1) forwards; }
-.spooky-creep { animation: spookyCreep 4.2s ease-in-out infinite; }
+.spooky-jumpscare { animation: spookyJumpscare 0.36s cubic-bezier(0.12, 1, 0.28, 1) forwards; }
+.spooky-jolt { animation: spookyJolt 0.55s ease-in-out infinite; }
 </style>

@@ -77,8 +77,8 @@ export function playSpookySound(imageKey = 'spooky-ghost') {
   try {
     const now = ctx.currentTime;
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.001, now);
-    master.gain.linearRampToValueAtTime(0.75, now + 0.08);
+    master.gain.setValueAtTime(0.01, now);
+    master.gain.linearRampToValueAtTime(0.85, now + 0.02);
     master.connect(ctx.destination);
 
     const nodesToStop = [];
@@ -122,8 +122,8 @@ export function playSpookySound(imageKey = 'spooky-ghost') {
     slamOsc.stop(now + 1.35);
     nodesToStop.push(slamOsc);
 
-    // 2. 经典恐怖片尖锐不协和弦乐尖叫（在画面 0.55s 闪爆逼近瞬间拉到高潮）
-    const shriekStart = now + 0.25;
+    // 2. 经典恐怖片尖锐不协和弦乐尖叫（0毫秒瞬间突脸同步爆发！）
+    const shriekStart = now + 0.01;
     const baseFreqs =
       imageKey === 'spooky-smile'
         ? [622.25, 659.25, 1244.5, 1318.5] // 诡异小丑扭曲高频
