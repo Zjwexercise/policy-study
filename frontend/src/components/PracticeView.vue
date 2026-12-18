@@ -906,7 +906,7 @@ onUnmounted(() => {
                   {{ wb.name }}
                 </option>
               </optgroup>
-              <optgroup v-if="zhentiWorkbooks.length > 0" label="── 🏛️ 2019-2025 全国历年真题 ──">
+              <optgroup v-if="zhentiWorkbooks.length > 0" label="── 🏛️ 2019-2026 全国历年真题 ──">
                 <option v-for="wb in zhentiWorkbooks" :key="wb.id" :value="String(wb.id)">
                   {{ wb.name }}
                 </option>

@@ -335,7 +335,7 @@ const handleLogout = async () => {
 
           <!-- 副标题 -->
           <p class="text-sm sm:text-base md:text-lg text-slate-600 dark:text-slate-300 font-medium mb-6 leading-relaxed">
-            全方位整合《肖秀荣4套卷》《肖秀荣8套卷》、《1000题》全5大科目、2019-2025历年全国统考真题及冲刺模拟客观题。单册精练、全库大综合、智能斩题与双向云合流，助你政治客观题稳拿 40+！
+            全方位整合《肖秀荣4套卷》《肖秀荣8套卷》、《1000题》全5大科目、2019-2026历年全国统考真题及冲刺模拟客观题。单册精练、全库大综合、智能斩题与双向云合流，助你政治客观题稳拿 40+！
           </p>
 
           <!-- 核心指标标签组 -->
@@ -453,7 +453,7 @@ const handleLogout = async () => {
                 </span>
               </div>
               <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition mb-1">
-                2019-2025 全真真题
+                2019-2026 全真真题
               </h3>
               <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2 leading-relaxed">
                 含最新 2025 官方原题原干与深度官方命题解析。
