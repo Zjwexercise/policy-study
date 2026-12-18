@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
   Upload,
+  ClipboardPaste,
   Eye,
   EyeOff,
   Trash2,
@@ -132,6 +133,66 @@ const handleDrop = (e) => {
   e.preventDefault();
   processFiles(e.dataTransfer?.files);
 };
+
+// 支持直接 Ctrl+V / 粘贴剪贴板图片入库
+const handleWindowPaste = (e) => {
+  if (uploading.value) return;
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const pastedImages = [];
+  if (cd.items && cd.items.length > 0) {
+    for (const item of Array.from(cd.items)) {
+      if (item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) pastedImages.push(f);
+      }
+    }
+  }
+  if (pastedImages.length === 0 && cd.files && cd.files.length > 0) {
+    for (const f of Array.from(cd.files)) {
+      if (f.type && f.type.startsWith('image/')) pastedImages.push(f);
+    }
+  }
+  if (pastedImages.length > 0) {
+    e.preventDefault();
+    processFiles(pastedImages);
+  }
+};
+
+const handlePasteButtonClick = async () => {
+  if (uploading.value) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.read) {
+      emit('toast', { msg: '请直接按键盘 Ctrl + V 粘贴已复制的图片！', type: 'success' });
+      return;
+    }
+    const items = await navigator.clipboard.read();
+    const files = [];
+    for (const ci of items) {
+      const imgType = ci.types.find((t) => t.startsWith('image/'));
+      if (imgType) {
+        const blob = await ci.getType(imgType);
+        const ext = imgType.split('/')[1] || 'png';
+        files.push(new File([blob], `paste_${Date.now()}.${ext}`, { type: imgType }));
+      }
+    }
+    if (files.length === 0) {
+      emit('toast', { msg: '剪贴板里暂无图片，先复制图片或截图后再点粘贴 / 按 Ctrl+V', type: 'error' });
+      return;
+    }
+    await processFiles(files);
+  } catch {
+    emit('toast', { msg: '浏览器限制按钮读取剪贴板，直接按 Ctrl + V 即可一键粘贴上传！', type: 'success' });
+  }
+};
+
+onMounted(() => {
+  window.addEventListener('paste', handleWindowPaste);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('paste', handleWindowPaste);
+});
 
 const handleDelete = async (item) => {
   if (!confirm(`确定删除自定义图片「${item.label}」吗？`)) return;
@@ -275,7 +336,7 @@ const previewItem = (item) => {
       @drop="handleDrop"
       class="p-5 rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-400 bg-slate-50/70 transition text-center space-y-3"
     >
-      <div class="max-w-md mx-auto flex flex-col sm:flex-row items-center gap-2">
+      <div class="max-w-xl mx-auto flex flex-col sm:flex-row items-center gap-2">
         <input
           v-model="customLabel"
           type="text"
@@ -293,17 +354,27 @@ const previewItem = (item) => {
         />
         <button
           type="button"
+          @click="handlePasteButtonClick"
+          :disabled="uploading"
+          class="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition cursor-pointer disabled:opacity-50 shrink-0"
+          title="读取剪贴板图片直接上传（也可直接按 Ctrl + V）"
+        >
+          <ClipboardPaste class="w-4 h-4" />
+          <span>粘贴图片</span>
+        </button>
+        <button
+          type="button"
           @click="fileInputRef?.click()"
           :disabled="uploading"
           class="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 shrink-0"
           :class="activeCat === 'reward' ? 'bg-pink-600 hover:bg-pink-700' : 'bg-rose-600 hover:bg-rose-700'"
         >
           <Upload class="w-4 h-4" />
-          <span>{{ uploading ? uploadProgress : '选择本地图片上传（可多选）' }}</span>
+          <span>{{ uploading ? uploadProgress : '选择图片（可多选）' }}</span>
         </button>
       </div>
       <p class="text-[11px] text-slate-400">
-        支持拖拽或一次批量多选 JPG / PNG / WEBP / GIF；上传前自动无损压缩适配手机与电脑全屏显示
+        支持直接按 <strong class="text-slate-600">Ctrl + V 复制粘贴</strong> 截图/网页图片、拖拽或批量多选 JPG / PNG / WEBP / GIF
       </p>
     </div>
 
