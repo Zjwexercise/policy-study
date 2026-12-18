@@ -28,6 +28,8 @@ import AnswerSheetModal from './AnswerSheetModal.vue';
 import NoteModal from './NoteModal.vue';
 import ConfirmModal from './ConfirmModal.vue';
 import CorrectRewardModal from './CorrectRewardModal.vue';
+import AnnouncementModal from './AnnouncementModal.vue';
+import { Ghost } from 'lucide-vue-next';
 import { currentLang, isThai, t } from '../i18n';
 import { translateQuestion } from '../translateService';
 import {
@@ -616,6 +618,7 @@ const submitDrill = () => {
   } else {
     correctStreak.value = 0;
     showToast('❌ 挑战未通过，建议查看解析复习！');
+    triggerWrongPunish();
   }
 };
 
@@ -662,7 +665,7 @@ const doSubmit = async (answer) => {
   curQ.is_correct = isCorrect;
   selectedOptions.value = String(answer).split('');
 
-  // 触发小烟花与答对元气鼓励奖励
+  // 触发小烟花与答对元气鼓励 / 答错鬼图惩罚
   if (isCorrect) {
     confetti({
       particleCount: 25,
@@ -672,6 +675,7 @@ const doSubmit = async (answer) => {
     triggerCorrectReward();
   } else {
     correctStreak.value = 0;
+    triggerWrongPunish();
   }
 
   // 2. 本地持久化（双重保障，即时生效）
@@ -882,9 +886,46 @@ const handleRewardNext = () => {
   nextQuestion();
 };
 
+// 答错极恐鬼图惩罚机制（与答对美少女奖励配对，默认开启，支持随时一键开关）
+const PUNISH_SPOOKY_KEYS = [
+  'spooky-grudge',
+  'spooky-peeker',
+  'spooky-possessed',
+  'spooky-cctv',
+  'spooky-ghost'
+];
+const punishEnabled = ref(localStorage.getItem('policy_wrong_punish_enabled') !== 'false');
+const showPunishModal = ref(false);
+const activePunish = ref(null);
+let lastPunishIdx = -1;
+
+const toggleWrongPunish = () => {
+  punishEnabled.value = !punishEnabled.value;
+  try { localStorage.setItem('policy_wrong_punish_enabled', String(punishEnabled.value)); } catch (e) {}
+  showToast(punishEnabled.value ? '👻 已开启答错鬼图惩罚：每答错一题触发极恐贴脸 + 恐怖音效！' : '🕊️ 已关闭答错鬼图惩罚');
+};
+
+const triggerWrongPunish = () => {
+  if (!punishEnabled.value) return;
+  let idx = Math.floor(Math.random() * PUNISH_SPOOKY_KEYS.length);
+  if (PUNISH_SPOOKY_KEYS.length > 1 && idx === lastPunishIdx) {
+    idx = (idx + 1) % PUNISH_SPOOKY_KEYS.length;
+  }
+  lastPunishIdx = idx;
+  activePunish.value = {
+    id: `punish-${Date.now()}`,
+    title: '',
+    content: '',
+    level: 'prank',
+    image_key: PUNISH_SPOOKY_KEYS[idx],
+    updated_at: ''
+  };
+  showPunishModal.value = true;
+};
+
 // 快捷键支持
 const handleKeyDown = (e) => {
-  if (showNoteModal.value || showAnswerSheet.value || showRewardModal.value) return;
+  if (showNoteModal.value || showAnswerSheet.value || showRewardModal.value || showPunishModal.value) return;
   
   // 排除输入框内的按键
   if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
@@ -1120,7 +1161,7 @@ onUnmounted(() => {
             <span class="sm:hidden">{{ singleAutoSubmit ? '即答' : 'Enter' }}</span>
           </button>
 
-          <!-- 答对夸夸鼓励奖励手动开关 -->
+          <!-- 答对美少女奖励开关 -->
           <button
             @click="toggleRewardCheer"
             class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition cursor-pointer select-none"
@@ -1129,10 +1170,25 @@ onUnmounted(() => {
                 ? 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100 shadow-2xs'
                 : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
             ]"
-            :title="rewardEnabled ? '已开启：每答对一题弹出元气美少女夸夸鼓励卡片（点击关闭）' : '已关闭：点击开启答对元气鼓励奖励'"
+            :title="rewardEnabled ? '已开启：每答对一题弹出元气美少女夸夸鼓励卡片（点击关闭）' : '已关闭：点击开启答对元气美少女奖励'"
           >
             <Sparkles class="w-3.5 h-3.5" :class="{ 'text-pink-500': rewardEnabled }" />
-            <span>{{ rewardEnabled ? '夸夸奖励:开' : '夸夸奖励:关' }}</span>
+            <span>{{ rewardEnabled ? '答对奖励:开' : '答对奖励:关' }}</span>
+          </button>
+
+          <!-- 答错鬼图惩罚开关 -->
+          <button
+            @click="toggleWrongPunish"
+            class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition cursor-pointer select-none"
+            :class="[
+              punishEnabled
+                ? 'bg-zinc-900 border-red-800 text-red-300 hover:bg-zinc-800 shadow-2xs'
+                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+            ]"
+            :title="punishEnabled ? '已开启：每答错一题触发满屏极恐鬼图 + 恐怖音效惩罚（点击关闭）' : '已关闭：点击开启答错鬼图惩罚'"
+          >
+            <Ghost class="w-3.5 h-3.5" :class="{ 'text-red-400': punishEnabled }" />
+            <span>{{ punishEnabled ? '答错鬼图:开' : '答错鬼图:关' }}</span>
           </button>
 
           <!-- 答题卡抽屉触发 -->
@@ -1680,6 +1736,13 @@ onUnmounted(() => {
       @close="showRewardModal = false"
       @next="handleRewardNext"
       @disable="disableRewardFromModal"
+    />
+
+    <!-- 答错极恐鬼图惩罚全屏弹窗 -->
+    <AnnouncementModal
+      :show="showPunishModal"
+      :announcement="activePunish"
+      @close="showPunishModal = false"
     />
 
     <!-- Floating Toast Notification -->
