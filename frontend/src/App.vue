@@ -78,7 +78,9 @@ const showAnnouncement = ref(false);
 const quizFeedback = ref({
   reward_enabled: false,
   punish_enabled: false,
-  spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+  reward_mode: 'both',
+  custom_rewards: [],
+  spooky_pool: ['spooky-possessed', 'spooky-exorcist', 'spooky-nun', 'spooky-grudge', 'spooky-peeker', 'spooky-cctv', 'spooky-penny', 'spooky-annabelle']
 });
 const handleServerError = () => {
   serverUnavailable.value = true;
@@ -112,9 +114,11 @@ const handleAnnouncementPayload = (payload) => {
     quizFeedback.value = {
       reward_enabled: !!payload.quiz_feedback.reward_enabled,
       punish_enabled: !!payload.quiz_feedback.punish_enabled,
+      reward_mode: payload.quiz_feedback.reward_mode || 'both',
+      custom_rewards: Array.isArray(payload.quiz_feedback.custom_rewards) ? payload.quiz_feedback.custom_rewards : [],
       spooky_pool: Array.isArray(payload.quiz_feedback.spooky_pool) && payload.quiz_feedback.spooky_pool.length > 0
         ? payload.quiz_feedback.spooky_pool
-        : ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+        : ['spooky-possessed', 'spooky-exorcist', 'spooky-nun', 'spooky-grudge', 'spooky-peeker', 'spooky-cctv', 'spooky-penny', 'spooky-annabelle']
     };
   }
   if (payload.announcement) {

@@ -14,9 +14,11 @@ import {
   Edit3,
   Play,
   Square,
-  Sparkles
+  Sparkles,
+  FolderLock
 } from 'lucide-vue-next';
 import { api } from '../api';
+import { auth } from '../auth';
 import AnnouncementModal from './AnnouncementModal.vue';
 import CorrectRewardModal from './CorrectRewardModal.vue';
 import { playSpookySound, stopSpookyAudio } from '../utils/spookyAudio';
@@ -24,21 +26,23 @@ import { playSpookySound, stopSpookyAudio } from '../utils/spookyAudio';
 const props = defineProps({
   users: { type: Array, default: () => [] },
   announcements: { type: Array, default: () => [] },
+  customMedia: { type: Array, default: () => [] },
   prankConfig: { type: Object, required: true },
   quizFeedbackConfig: {
     type: Object,
     default: () => ({
       reward_enabled: true,
       punish_enabled: true,
+      reward_mode: 'both',
       target_scope: 'all',
       include_admin: false,
-      spooky_pool: ['spooky-grudge', 'spooky-peeker', 'spooky-possessed', 'spooky-cctv']
+      spooky_pool: ['spooky-possessed', 'spooky-exorcist', 'spooky-nun', 'spooky-grudge', 'spooky-peeker', 'spooky-cctv', 'spooky-penny', 'spooky-annabelle']
     })
   },
   actionLoading: { type: Boolean, default: false }
 });
 
-const emit = defineEmits(['refresh', 'toast', 'update:prankConfig', 'update:quizFeedbackConfig']);
+const emit = defineEmits(['refresh', 'toast', 'open-gallery', 'update:prankConfig', 'update:quizFeedbackConfig']);
 
 const baseUrl = import.meta.env.BASE_URL;
 const extremeSpookyKeys = [
@@ -51,7 +55,7 @@ const extremeSpookyKeys = [
   'spooky-penny',
   'spooky-annabelle'
 ];
-const spookyGallery = [
+const builtinSpookyGallery = [
   { key: 'spooky-possessed', label: '🔥 附身裂笑', tag: '极恐', img: `${baseUrl}spooky-possessed.png` },
   { key: 'spooky-exorcist', label: '🔥 恶灵血口', tag: '极恐', img: `${baseUrl}spooky-exorcist.png` },
   { key: 'spooky-nun', label: '🔥 鬼修女', tag: '极恐', img: `${baseUrl}spooky-nun.png` },
@@ -69,9 +73,28 @@ const funGallery = [
   { key: 'fat-fish', label: '大肥鱼', tag: '可爱', img: `${baseUrl}fat-fish.png` },
   { key: 'anime-ninja', label: '动漫忍者', tag: '动漫', img: `${baseUrl}anime-ninja.png` }
 ];
-const allGallery = [...spookyGallery, ...funGallery];
-const spookyKeys = spookyGallery.map((x) => x.key);
+const resolveCustomUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  const apiBase = auth.getEffectiveApiBase();
+  return apiBase ? `${apiBase}${url}` : url;
+};
+const customPrankGallery = computed(() =>
+  (props.customMedia || [])
+    .filter((m) => m.category === 'prank')
+    .map((m) => ({
+      key: m.key,
+      label: `⭐ ${m.label || '自定义图'}`,
+      tag: '自定义',
+      img: resolveCustomUrl(m.url)
+    }))
+);
+const customRewardCount = computed(() => (props.customMedia || []).filter((m) => m.category === 'reward').length);
+const spookyGallery = computed(() => [...customPrankGallery.value, ...builtinSpookyGallery]);
+const allGallery = computed(() => [...spookyGallery.value, ...funGallery]);
+const spookyKeys = computed(() => spookyGallery.value.map((x) => x.key));
 const funKeys = funGallery.map((x) => x.key);
+const showSpookyPoolGrid = ref(false);
 
 // 顶部四模式页签：'notice' 正式公告 | 'prank' 即时突脸 | 'schedule' 定时引擎 | 'feedback' 刷题奖惩操控
 const activeMode = ref('feedback');
@@ -125,7 +148,14 @@ const showRewardPreview = ref(false);
 const rewardPreviewData = ref(null);
 
 const openRewardPreview = () => {
-  rewardPreviewData.value = rewardPreviewSamples[Math.floor(Math.random() * rewardPreviewSamples.length)];
+  const customList = (props.customMedia || [])
+    .filter((m) => m.category === 'reward')
+    .map((m) => ({ img: resolveCustomUrl(m.url), name: m.label || '专属奖励', quote: '太稳啦！这道政治题直接秒杀，上岸稳稳的！✨' }));
+  const mode = qfCfg.value.reward_mode || 'both';
+  let pool = rewardPreviewSamples;
+  if (mode === 'custom' && customList.length > 0) pool = customList;
+  else if (mode === 'both' && customList.length > 0) pool = [...customList, ...rewardPreviewSamples];
+  rewardPreviewData.value = pool[Math.floor(Math.random() * pool.length)];
   showRewardPreview.value = true;
 };
 
@@ -165,6 +195,7 @@ const handleSaveQuizFeedback = async (patch = {}) => {
     const res = await api.updateQuizFeedbackConfig({
       reward_enabled: !!next.reward_enabled,
       punish_enabled: !!next.punish_enabled,
+      reward_mode: next.reward_mode || 'both',
       target_scope: next.target_scope || 'all',
       include_admin: !!next.include_admin,
       spooky_pool: next.spooky_pool && next.spooky_pool.length > 0 ? next.spooky_pool : extremeSpookyKeys
@@ -201,18 +232,20 @@ const isBusy = computed(() => props.actionLoading || busy.value);
 
 const resolvePreviewImage = (key) => {
   if (key === 'spooky-random') {
-    return spookyKeys[Math.floor(Math.random() * spookyKeys.length)];
+    const sk = spookyKeys.value;
+    return sk[Math.floor(Math.random() * sk.length)];
   }
   if (key === 'random') {
-    return allGallery[Math.floor(Math.random() * allGallery.length)].key;
+    const ag = allGallery.value;
+    return ag[Math.floor(Math.random() * ag.length)].key;
   }
   return key || 'fat-fish';
 };
 
 const getGalleryMeta = (key) => {
-  if (key === 'spooky-random') return { label: '随机恐怖图', img: `${baseUrl}spooky-ghost.png`, isSpooky: true };
+  if (key === 'spooky-random') return { label: '随机恐怖图', img: `${baseUrl}spooky-possessed.png`, isSpooky: true };
   if (key === 'random') return { label: '全图库随机', img: `${baseUrl}fat-fish.png`, isSpooky: false };
-  const found = allGallery.find((g) => g.key === key);
+  const found = allGallery.value.find((g) => g.key === key);
   if (found) return { ...found, isSpooky: found.key.startsWith('spooky-') };
   return { label: '大肥鱼', img: `${baseUrl}fat-fish.png`, isSpooky: false };
 };
@@ -301,7 +334,7 @@ const openCurrentPreview = () => {
       updated_at: ''
     };
   } else {
-    const pool = (cfg.value.selected_images && cfg.value.selected_images.length > 0) ? cfg.value.selected_images : spookyKeys;
+    const pool = (cfg.value.selected_images && cfg.value.selected_images.length > 0) ? cfg.value.selected_images : spookyKeys.value;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     previewData.value = {
       id: 0,
@@ -480,16 +513,16 @@ const togglePoolImage = (key) => {
 const setPoolPreset = (preset) => {
   if (preset === 'extreme') {
     cfg.value = { ...cfg.value, selected_images: [...extremeSpookyKeys] };
-    emit('toast', { msg: '已勾选 4 张最新极恐写实图池（咒怨/门缝/附身/夜视）', type: 'success' });
+    emit('toast', { msg: `已勾选 ${extremeSpookyKeys.length} 张最新极恐写实图池`, type: 'success' });
   } else if (preset === 'spooky') {
-    cfg.value = { ...cfg.value, selected_images: [...spookyKeys] };
-    emit('toast', { msg: `已勾选全部 ${spookyKeys.length} 张恐怖图池（纯净无字 + 音效）`, type: 'success' });
+    cfg.value = { ...cfg.value, selected_images: [...spookyKeys.value] };
+    emit('toast', { msg: `已勾选全部 ${spookyKeys.value.length} 张恐怖图池（纯净无字 + 音效）`, type: 'success' });
   } else if (preset === 'fun') {
     cfg.value = { ...cfg.value, selected_images: [...funKeys] };
     emit('toast', { msg: '已勾选搞怪动漫图池', type: 'success' });
   } else {
-    cfg.value = { ...cfg.value, selected_images: allGallery.map((g) => g.key) };
-    emit('toast', { msg: `已全选全部 ${allGallery.length} 张图`, type: 'success' });
+    cfg.value = { ...cfg.value, selected_images: allGallery.value.map((g) => g.key) };
+    emit('toast', { msg: `已全选全部 ${allGallery.value.length} 张图`, type: 'success' });
   }
 };
 
@@ -724,13 +757,13 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
         </div>
       </div>
 
-      <!-- 答错触发的鬼图池 -->
+      <!-- 答错触发的鬼图池（默认收起缩略图不外露，点开才选） -->
       <div class="p-3.5 bg-zinc-950 rounded-2xl border border-red-900/50 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-red-200">
             答错惩罚鬼图池（已选 {{ (qfCfg.spooky_pool || []).length }} / {{ spookyGallery.length }} 张）：
           </span>
-          <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               @click="qfCfg = { ...qfCfg, spooky_pool: [...extremeSpookyKeys] }"
@@ -743,11 +776,18 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
               @click="qfCfg = { ...qfCfg, spooky_pool: [...spookyKeys] }"
               class="px-2.5 py-1 text-[11px] font-bold bg-zinc-800 hover:bg-zinc-700 text-red-100 rounded-lg cursor-pointer"
             >
-              全选 {{ spookyKeys.length }} 张恐怖图
+              全选 {{ spookyKeys.length }} 张
+            </button>
+            <button
+              type="button"
+              @click="showSpookyPoolGrid = !showSpookyPoolGrid"
+              class="px-2.5 py-1 text-[11px] font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-200 rounded-lg cursor-pointer border border-zinc-700"
+            >
+              {{ showSpookyPoolGrid ? '收起图池' : '展开微调图池' }}
             </button>
           </div>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div v-if="showSpookyPoolGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
           <button
             v-for="img in spookyGallery"
             :key="img.key"
@@ -762,7 +802,15 @@ const handleSaveSchedule = async (overrideEnabled = null) => {
         </div>
       </div>
 
-      <div class="flex justify-end">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          @click="emit('open-gallery')"
+          class="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-xl transition cursor-pointer"
+        >
+          <FolderLock class="w-4 h-4" />
+          <span>进入独立自定义图库（上传奖励/突脸图 · 现有 {{ customRewardCount }} 张奖励图）→</span>
+        </button>
         <button
           type="button"
           @click="handleSaveQuizFeedback()"

@@ -1,4 +1,6 @@
+import base64
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -12,10 +14,14 @@ from database import get_db
 from routers.auth import get_current_admin, hash_password
 from routers.traffic import PAGES, browser_label, is_ip_banned
 from routers.system import (
+    CUSTOM_MEDIA_DIR,
     PRANK_IMAGE_KEYS,
     SPOOKY_IMAGE_KEYS,
     get_prank_scheduler_config,
     get_quiz_feedback_config,
+    is_valid_prank_image_key,
+    is_valid_spooky_image_key,
+    list_custom_media_items,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -108,6 +114,7 @@ class PrankSchedulerConfigRequest(BaseModel):
 class QuizFeedbackConfigRequest(BaseModel):
     reward_enabled: bool = Field(default=True)
     punish_enabled: bool = Field(default=True)
+    reward_mode: str = Field(default="both", pattern="^(custom|builtin|both)$")
     target_scope: str = Field(default="all", max_length=40)
     include_admin: bool = Field(default=False)
     spooky_pool: list[str] = Field(
@@ -122,6 +129,12 @@ class QuizFeedbackConfigRequest(BaseModel):
             "spooky-annabelle",
         ]
     )
+
+
+class CustomMediaUploadRequest(BaseModel):
+    category: str = Field(default="reward", pattern="^(reward|prank)$")
+    label: str = Field(default="", max_length=60)
+    data_url: str = Field(..., min_length=20, max_length=12_000_000)
 
 @router.get("/stats")
 def get_admin_stats(
@@ -453,7 +466,7 @@ def list_announcements(
 
 def _normalize_image_key(image_key: str) -> str:
     k = (image_key or "fat-fish").strip()
-    if k in PRANK_IMAGE_KEYS or k in ("random", "spooky-random"):
+    if is_valid_prank_image_key(k) or k in ("random", "spooky-random"):
         return k
     return "fat-fish"
 
@@ -580,7 +593,7 @@ def update_admin_prank_config(
     admin: dict = Depends(get_current_admin),
     conn: sqlite3.Connection = Depends(get_db)
 ):
-    valid_imgs = [k for k in req.selected_images if k in PRANK_IMAGE_KEYS]
+    valid_imgs = [k for k in req.selected_images if is_valid_prank_image_key(k)]
     if not valid_imgs:
         raise HTTPException(status_code=400, detail="请至少选择 1 张突脸图片")
     cfg = {
@@ -619,12 +632,13 @@ def update_admin_quiz_feedback_config(
     admin: dict = Depends(get_current_admin),
     conn: sqlite3.Connection = Depends(get_db)
 ):
-    pool = [k for k in req.spooky_pool if k in SPOOKY_IMAGE_KEYS]
+    pool = [k for k in req.spooky_pool if is_valid_spooky_image_key(k)]
     if not pool:
         raise HTTPException(status_code=400, detail="请至少保留 1 张答错惩罚鬼图")
     cfg = {
         "reward_enabled": bool(req.reward_enabled),
         "punish_enabled": bool(req.punish_enabled),
+        "reward_mode": req.reward_mode,
         "target_scope": _normalize_scope(req.target_scope),
         "include_admin": bool(req.include_admin),
         "spooky_pool": pool,
@@ -638,8 +652,94 @@ def update_admin_quiz_feedback_config(
     return {
         "success": True,
         "config": cfg,
-        "message": f"刷题奖惩操控已生效：答对美少女[{'开' if cfg['reward_enabled'] else '关'}] / 答错鬼图[{'开' if cfg['punish_enabled'] else '关'}]"
+        "message": f"刷题奖惩操控已生效：答对奖励[{'开' if cfg['reward_enabled'] else '关'}] / 答错鬼图[{'开' if cfg['punish_enabled'] else '关'}]"
     }
+
+
+@router.get("/media")
+def get_admin_media(
+    category: Optional[str] = None,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    return {"success": True, "items": list_custom_media_items(conn, category)}
+
+
+@router.post("/media/upload")
+def upload_admin_media(
+    req: CustomMediaUploadRequest,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    raw_url = req.data_url.strip()
+    if "," not in raw_url or not raw_url.startswith("data:image/"):
+        raise HTTPException(status_code=400, detail="仅支持上传图片格式（JPG/PNG/WEBP/GIF）")
+    header, b64_part = raw_url.split(",", 1)
+    mime = header.split(";")[0].replace("data:", "").lower()
+    ext_map = {
+        "image/jpeg": "jpg",
+        "image/jpg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+        "image/gif": "gif",
+    }
+    ext = ext_map.get(mime)
+    if not ext:
+        raise HTTPException(status_code=400, detail="不支持的图片格式，请上传 JPG/PNG/WEBP/GIF")
+    try:
+        raw_bytes = base64.b64decode(b64_part)
+    except Exception:
+        raise HTTPException(status_code=400, detail="图片编码解析失败")
+    if len(raw_bytes) < 200 or len(raw_bytes) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="单张图片大小需在 8MB 以内")
+
+    os.makedirs(CUSTOM_MEDIA_DIR, exist_ok=True)
+    fname = f"cm_{req.category}_{int(time.time())}_{secrets.token_hex(4)}.{ext}"
+    file_path = os.path.join(CUSTOM_MEDIA_DIR, fname)
+    with open(file_path, "wb") as f:
+        f.write(raw_bytes)
+
+    label = req.label.strip() or ("自定义奖励图" if req.category == "reward" else "自定义突脸图")
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO custom_media (category, label, filename, created_by) VALUES (?, ?, ?, ?)",
+        (req.category, label, fname, admin["id"]),
+    )
+    media_id = cur.lastrowid
+    conn.commit()
+    return {
+        "success": True,
+        "message": "自定义图片已上传入库！",
+        "item": {
+            "id": media_id,
+            "category": req.category,
+            "label": label,
+            "filename": fname,
+            "key": f"spooky-custom:{fname}" if req.category == "prank" else f"reward-custom:{fname}",
+            "url": f"/api/system/media/{fname}",
+        },
+    }
+
+
+@router.delete("/media/{media_id}")
+def delete_admin_media(
+    media_id: int,
+    admin: dict = Depends(get_current_admin),
+    conn: sqlite3.Connection = Depends(get_db)
+):
+    row = conn.execute("SELECT filename FROM custom_media WHERE id = ?", (media_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    fname = row["filename"]
+    conn.execute("DELETE FROM custom_media WHERE id = ?", (media_id,))
+    conn.commit()
+    path = os.path.join(CUSTOM_MEDIA_DIR, fname)
+    if os.path.isfile(path):
+        try:
+            os.remove(path)
+        except Exception:
+            pass
+    return {"success": True, "message": "已删除该自定义图片"}
 
 
 @router.delete("/announcements/{ann_id}")

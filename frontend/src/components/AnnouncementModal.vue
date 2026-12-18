@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { Bell, AlertTriangle, Megaphone, X } from 'lucide-vue-next';
 import { initSpookyAudioUnlock, playSpookySound, stopSpookyAudio } from '../utils/spookyAudio';
+import { auth } from '../auth';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -17,6 +18,19 @@ const isSpooky = computed(() => (props.announcement?.image_key || '').startsWith
 
 const prankTheme = computed(() => {
   const key = props.announcement?.image_key || 'fat-fish';
+  if (key.startsWith('spooky-custom:')) {
+    const fname = key.slice('spooky-custom:'.length);
+    const apiBase = auth.getEffectiveApiBase();
+    const imgUrl = apiBase ? `${apiBase}/api/system/media/${fname}` : `/api/system/media/${fname}`;
+    return {
+      img: imgUrl,
+      badge: '👻 自定义极恐突脸',
+      badgeCls: 'bg-red-950/90 text-red-100',
+      imgCls: 'spooky-jolt',
+      btnCls: 'bg-red-950/85 hover:bg-red-900 text-red-100',
+      btnText: '关闭'
+    };
+  }
   if (key.startsWith('spooky-')) {
     const safeKey = key === 'spooky-random' ? 'spooky-possessed' : key;
     return {

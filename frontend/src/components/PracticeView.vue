@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { api, normalizeQuestion } from '../api';
+import { auth } from '../auth';
 import confetti from 'canvas-confetti';
 import { 
   Check, 
@@ -867,12 +868,24 @@ let lastRewardIdx = -1;
 const triggerCorrectReward = () => {
   correctStreak.value += 1;
   if (!props.quizFeedback?.reward_enabled) return;
-  let idx = Math.floor(Math.random() * REWARD_CARDS.length);
-  if (REWARD_CARDS.length > 1 && idx === lastRewardIdx) {
-    idx = (idx + 1) % REWARD_CARDS.length;
+  const apiBase = auth.getEffectiveApiBase();
+  const customCards = (props.quizFeedback?.custom_rewards || []).map((item) => ({
+    img: item.url && item.url.startsWith('http') ? item.url : (apiBase ? `${apiBase}${item.url}` : item.url),
+    name: item.name || '专属鼓励'
+  }));
+  const mode = props.quizFeedback?.reward_mode || 'both';
+  let pool = REWARD_CARDS;
+  if (mode === 'custom' && customCards.length > 0) {
+    pool = customCards;
+  } else if (mode === 'both' && customCards.length > 0) {
+    pool = [...customCards, ...REWARD_CARDS];
+  }
+  let idx = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && idx === lastRewardIdx) {
+    idx = (idx + 1) % pool.length;
   }
   lastRewardIdx = idx;
-  const card = REWARD_CARDS[idx];
+  const card = pool[idx];
   const quote = REWARD_QUOTES[Math.floor(Math.random() * REWARD_QUOTES.length)];
   activeReward.value = { ...card, quote };
   showRewardModal.value = true;

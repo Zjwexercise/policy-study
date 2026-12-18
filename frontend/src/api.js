@@ -826,6 +826,37 @@ export const api = {
     return data;
   },
 
+  async getAdminMedia(category = '') {
+    const q = category ? `?category=${encodeURIComponent(category)}` : '';
+    const res = await fetch(`${API_BASE}/admin/media${q}`, {
+      headers: getAuthHeaders({ 'Accept': 'application/json' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '获取自定义图库失败');
+    return data;
+  },
+
+  async uploadAdminMedia(payload) {
+    const res = await fetch(`${API_BASE}/admin/media/upload`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '上传图片失败');
+    return data;
+  },
+
+  async deleteAdminMedia(mediaId) {
+    const res = await fetch(`${API_BASE}/admin/media/${mediaId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || '删除图片失败');
+    return data;
+  },
+
   async getPrankConfig() {
     const res = await fetch(`${API_BASE}/admin/prank-config`, {
       headers: getAuthHeaders({ 'Accept': 'application/json' })

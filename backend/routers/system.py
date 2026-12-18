@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import re
 import socket
 import io
 import base64
@@ -11,11 +13,20 @@ try:
 except ImportError:
     qrcode = None
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from database import get_db
 from routers.auth import get_optional_user_from_header, get_client_ip
 
 router = APIRouter(prefix="/api/system", tags=["system"])
+
+CUSTOM_MEDIA_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "uploads",
+    "custom_media",
+)
+os.makedirs(CUSTOM_MEDIA_DIR, exist_ok=True)
+SAFE_MEDIA_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$")
 
 SPOOKY_IMAGE_KEYS = [
     "spooky-possessed",
@@ -51,6 +62,7 @@ DEFAULT_PRANK_CONFIG = {
 DEFAULT_QUIZ_FEEDBACK_CONFIG = {
     "reward_enabled": True,
     "punish_enabled": True,
+    "reward_mode": "both",  # 'custom' | 'builtin' | 'both'
     "target_scope": "all",
     "include_admin": False,
     "spooky_pool": [
@@ -64,6 +76,21 @@ DEFAULT_QUIZ_FEEDBACK_CONFIG = {
         "spooky-annabelle",
     ],
 }
+
+
+def is_valid_custom_spooky_key(key: str) -> bool:
+    if not key or not key.startswith("spooky-custom:"):
+        return False
+    fname = key.split(":", 1)[1]
+    return bool(SAFE_MEDIA_NAME_RE.match(fname)) and os.path.isfile(os.path.join(CUSTOM_MEDIA_DIR, fname))
+
+
+def is_valid_prank_image_key(key: str) -> bool:
+    return key in PRANK_IMAGE_KEYS or is_valid_custom_spooky_key(key)
+
+
+def is_valid_spooky_image_key(key: str) -> bool:
+    return key in SPOOKY_IMAGE_KEYS or is_valid_custom_spooky_key(key)
 
 
 def _scope_matches(scope: str, current_user: Optional[dict]) -> bool:
@@ -85,8 +112,8 @@ def _pick_image(image_key: str, pool: list[str], seed: str) -> str:
     if image_key == "spooky-random":
         digest = int(hashlib.md5(seed.encode("utf-8")).hexdigest()[:8], 16)
         return SPOOKY_IMAGE_KEYS[digest % len(SPOOKY_IMAGE_KEYS)]
-    valid_pool = [k for k in (pool or PRANK_IMAGE_KEYS) if k in PRANK_IMAGE_KEYS] or PRANK_IMAGE_KEYS
-    if image_key and image_key != "random" and image_key in PRANK_IMAGE_KEYS:
+    valid_pool = [k for k in (pool or PRANK_IMAGE_KEYS) if is_valid_prank_image_key(k)] or PRANK_IMAGE_KEYS
+    if image_key and image_key != "random" and is_valid_prank_image_key(image_key):
         return image_key
     digest = int(hashlib.md5(seed.encode("utf-8")).hexdigest()[:8], 16)
     return valid_pool[digest % len(valid_pool)]
@@ -102,7 +129,7 @@ def get_prank_scheduler_config(conn: sqlite3.Connection) -> dict:
                 cfg.update(parsed)
         except Exception:
             pass
-    imgs = [k for k in (cfg.get("selected_images") or []) if k in PRANK_IMAGE_KEYS]
+    imgs = [k for k in (cfg.get("selected_images") or []) if is_valid_prank_image_key(k)]
     cfg["selected_images"] = imgs or list(PRANK_IMAGE_KEYS)
     cfg["interval_seconds"] = max(10, min(int(cfg.get("interval_seconds") or 180), 86400))
     cfg["enabled"] = bool(cfg.get("enabled", False))
@@ -187,13 +214,42 @@ def get_quiz_feedback_config(conn: sqlite3.Connection) -> dict:
                 cfg.update(parsed)
         except Exception:
             pass
-    pool = [k for k in (cfg.get("spooky_pool") or []) if k in SPOOKY_IMAGE_KEYS]
+    pool = [k for k in (cfg.get("spooky_pool") or []) if is_valid_spooky_image_key(k)]
     cfg["spooky_pool"] = pool or list(DEFAULT_QUIZ_FEEDBACK_CONFIG["spooky_pool"])
     cfg["reward_enabled"] = bool(cfg.get("reward_enabled", True))
     cfg["punish_enabled"] = bool(cfg.get("punish_enabled", True))
+    rm = (cfg.get("reward_mode") or "both").strip()
+    cfg["reward_mode"] = rm if rm in ("custom", "builtin", "both") else "both"
     cfg["include_admin"] = bool(cfg.get("include_admin", False))
     cfg["target_scope"] = (cfg.get("target_scope") or "all").strip()
     return cfg
+
+
+def list_custom_media_items(conn: sqlite3.Connection, category: Optional[str] = None) -> list[dict]:
+    if category:
+        rows = conn.execute(
+            "SELECT id, category, label, filename, created_at FROM custom_media WHERE category = ? ORDER BY id DESC",
+            (category,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, category, label, filename, created_at FROM custom_media ORDER BY id DESC"
+        ).fetchall()
+    out = []
+    for r in rows:
+        fname = r["filename"]
+        if not os.path.isfile(os.path.join(CUSTOM_MEDIA_DIR, fname)):
+            continue
+        out.append({
+            "id": r["id"],
+            "category": r["category"],
+            "label": r["label"] or ("专属奖励" if r["category"] == "reward" else "自定义突脸"),
+            "filename": fname,
+            "key": f"spooky-custom:{fname}" if r["category"] == "prank" else f"reward-custom:{fname}",
+            "url": f"/api/system/media/{fname}",
+            "created_at": r["created_at"],
+        })
+    return out
 
 
 def get_effective_quiz_feedback(conn: sqlite3.Connection, current_user: Optional[dict]) -> dict:
@@ -201,11 +257,29 @@ def get_effective_quiz_feedback(conn: sqlite3.Connection, current_user: Optional
     cfg = get_quiz_feedback_config(conn)
     is_admin = bool(current_user and current_user.get("role") == "admin")
     matched = cfg["include_admin"] if is_admin else _scope_matches(cfg["target_scope"], current_user)
+    custom_rewards = []
+    if matched and cfg["reward_enabled"]:
+        custom_rewards = [
+            {"id": m["id"], "name": m["label"], "url": m["url"]}
+            for m in list_custom_media_items(conn, "reward")
+        ]
     return {
         "reward_enabled": bool(matched and cfg["reward_enabled"]),
         "punish_enabled": bool(matched and cfg["punish_enabled"]),
+        "reward_mode": cfg["reward_mode"],
+        "custom_rewards": custom_rewards,
         "spooky_pool": cfg["spooky_pool"],
     }
+
+
+@router.get("/media/{filename}")
+def serve_custom_media(filename: str):
+    if not SAFE_MEDIA_NAME_RE.match(filename):
+        raise HTTPException(status_code=400, detail="非法文件名")
+    path = os.path.join(CUSTOM_MEDIA_DIR, filename)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000"})
 
 
 @router.get("/announcement")

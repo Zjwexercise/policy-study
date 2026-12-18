@@ -218,6 +218,14 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS custom_media (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT NOT NULL DEFAULT 'reward',
+            label TEXT NOT NULL DEFAULT '',
+            filename TEXT NOT NULL UNIQUE,
+            created_by INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE INDEX IF NOT EXISTS idx_site_requests_date ON site_requests(created_at);
         CREATE INDEX IF NOT EXISTS idx_site_requests_ip ON site_requests(ip, created_at);
     """)

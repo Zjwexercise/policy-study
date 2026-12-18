@@ -21,14 +21,21 @@ import {
   Sliders,
   Check,
   AlertCircle,
-  Megaphone
+  Megaphone,
+  Activity,
+  FolderLock
 } from 'lucide-vue-next';
 import { api } from '../api';
 import { auth } from '../auth';
 import TrafficMonitor from './TrafficMonitor.vue';
 import AnnouncementCenter from './AnnouncementCenter.vue';
+import CustomMediaGallery from './CustomMediaGallery.vue';
 
 const emit = defineEmits(['switch-tab']);
+
+// 后台清晰分页导航：'users' 概览与用户 | 'traffic' 流量监控 | 'broadcast' 广播与奖惩 | 'gallery' 私密自定义图库 | 'security' 安全防火墙
+const adminPage = ref('users');
+const customMedia = ref([]);
 
 const loading = ref(false);
 const actionLoading = ref(false);
@@ -75,6 +82,7 @@ const prankCfg = ref({
 const quizFeedbackCfg = ref({
   reward_enabled: true,
   punish_enabled: true,
+  reward_mode: 'both',
   target_scope: 'all',
   include_admin: false,
   spooky_pool: ['spooky-possessed', 'spooky-exorcist', 'spooky-nun', 'spooky-grudge', 'spooky-peeker', 'spooky-cctv', 'spooky-penny', 'spooky-annabelle']
@@ -91,13 +99,14 @@ const showToast = (msg, type = 'success') => {
 const loadData = async () => {
   loading.value = true;
   try {
-    const [statsRes, settingsRes, usersRes, annRes, prankRes, qfRes] = await Promise.all([
+    const [statsRes, settingsRes, usersRes, annRes, prankRes, qfRes, mediaRes] = await Promise.all([
       api.getAdminStats(),
       api.getAdminSettings(),
       api.getAdminUsers(),
       api.getAdminAnnouncements().catch(() => ({ announcements: [] })),
       api.getPrankConfig().catch(() => null),
-      api.getQuizFeedbackConfig().catch(() => null)
+      api.getQuizFeedbackConfig().catch(() => null),
+      api.getAdminMedia().catch(() => ({ items: [] }))
     ]);
     if (statsRes && statsRes.stats) stats.value = statsRes.stats;
     if (settingsRes && settingsRes.settings) settings.value = settingsRes.settings;
@@ -105,6 +114,7 @@ const loadData = async () => {
     if (annRes && annRes.announcements) announcements.value = annRes.announcements;
     if (prankRes && prankRes.config) prankCfg.value = prankRes.config;
     if (qfRes && qfRes.config) quizFeedbackCfg.value = qfRes.config;
+    if (mediaRes && mediaRes.items) customMedia.value = mediaRes.items;
   } catch (err) {
     showToast(err.message || '加载后台数据失败，请确认是否具备超级管理员权限', 'error');
   } finally {
@@ -330,10 +340,67 @@ onMounted(() => {
       </div>
     </div>
 
-    <TrafficMonitor v-if="auth.currentUser.value?.role === 'admin'" />
+    <!-- 后台清晰分页导航栏（将臃肿单页拆分为 5 个整洁独立子页面，图库默认隐藏） -->
+    <div class="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+      <button
+        type="button"
+        @click="adminPage = 'users'"
+        class="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+        :class="adminPage === 'users' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+      >
+        <Users class="w-4 h-4 shrink-0" />
+        <span>概览与用户</span>
+      </button>
+      <button
+        type="button"
+        @click="adminPage = 'traffic'"
+        class="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+        :class="adminPage === 'traffic' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+      >
+        <Activity class="w-4 h-4 shrink-0" />
+        <span>流量监控</span>
+      </button>
+      <button
+        type="button"
+        @click="adminPage = 'broadcast'"
+        class="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+        :class="adminPage === 'broadcast' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+      >
+        <Megaphone class="w-4 h-4 shrink-0" />
+        <span>广播与奖惩</span>
+      </button>
+      <button
+        type="button"
+        @click="adminPage = 'gallery'"
+        class="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+        :class="adminPage === 'gallery' ? 'bg-pink-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+      >
+        <FolderLock class="w-4 h-4 shrink-0" />
+        <span>自定义图库</span>
+        <span
+          v-if="customMedia.length > 0"
+          class="px-1.5 py-0.2 text-[10px] rounded-full"
+          :class="adminPage === 'gallery' ? 'bg-white/25 text-white' : 'bg-pink-100 text-pink-700'"
+        >
+          {{ customMedia.length }}
+        </span>
+      </button>
+      <button
+        type="button"
+        @click="adminPage = 'security'"
+        class="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+        :class="adminPage === 'security' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+      >
+        <ShieldCheck class="w-4 h-4 shrink-0" />
+        <span>安全防火墙</span>
+      </button>
+    </div>
 
-    <!-- 数据核心统计看板 -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <!-- 子页 2：独立流量监控页 -->
+    <TrafficMonitor v-if="adminPage === 'traffic' && auth.currentUser.value?.role === 'admin'" />
+
+    <!-- 子页 1：概览 KPI + 快捷入口（无杂乱图片外露） -->
+    <div v-if="adminPage === 'users'" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       <!-- 注册总人数 -->
       <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
         <div>
@@ -383,19 +450,31 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 整合后的全站广播与突脸控制台 -->
+    <!-- 子页 3：广播与奖惩控制台 -->
     <AnnouncementCenter
+      v-if="adminPage === 'broadcast'"
       :users="users"
       :announcements="announcements"
+      :custom-media="customMedia"
       v-model:prank-config="prankCfg"
       v-model:quiz-feedback-config="quizFeedbackCfg"
       :action-loading="actionLoading"
       @refresh="loadData"
+      @open-gallery="adminPage = 'gallery'"
       @toast="({ msg, type }) => showToast(msg, type)"
     />
 
-    <!-- 防恶意注册防火墙与系统配置卡片 -->
-    <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+    <!-- 子页 4：私密自定义图库独立页 -->
+    <CustomMediaGallery
+      v-if="adminPage === 'gallery'"
+      :media-items="customMedia"
+      v-model:quiz-feedback-config="quizFeedbackCfg"
+      @refresh="loadData"
+      @toast="({ msg, type }) => showToast(msg, type)"
+    />
+
+    <!-- 子页 5：防恶意注册防火墙与系统配置卡片 -->
+    <div v-if="adminPage === 'security'" class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div class="flex items-center space-x-2.5">
           <div class="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center font-bold">
@@ -479,8 +558,8 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 用户管理与防滥用列表 -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+    <!-- 用户管理与防滥用列表（归属「概览与用户」首页） -->
+    <div v-if="adminPage === 'users'" class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
       <!-- 列表标题与搜索过滤 -->
       <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center space-x-2">
