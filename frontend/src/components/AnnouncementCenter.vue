@@ -115,7 +115,11 @@ const rewardPreviewSamples = [
   { img: `${baseUrl}reward-5.jpg`, name: '清凉补给 · 柚子', quote: '完美作答！给你递一杯冰水润润嗓子，考研加油！🧊' },
   { img: `${baseUrl}reward-6.jpg`, name: '风纪监督 · 凛音', quote: '不愧是你！连干扰项都被一眼看穿，太强了！👏' },
   { img: `${baseUrl}reward-7.jpg`, name: '温柔同桌 · 汐颜', quote: '真棒呀！休息两秒看看美图，下一题继续轻松拿下！🌟' },
-  { img: `${baseUrl}reward-8.jpg`, name: '高冷学姐 · 绯樱', quote: '状态火热！继续连胜，上岸通知书正在向你招手！🎓' }
+  { img: `${baseUrl}reward-8.jpg`, name: '高冷学姐 · 绯樱', quote: '状态火热！继续连胜，上岸通知书正在向你招手！🎓' },
+  { img: `${baseUrl}reward-9.jpg`, name: '花信少女 · 薇尔', quote: '每一道答对的题，都是写给未来上岸自己的情书～💌' },
+  { img: `${baseUrl}reward-10.jpg`, name: '紫发傲娇 · 晴璃', quote: '哼，才不是特意夸你呢……不过这题确实答得挺漂亮！✨' },
+  { img: `${baseUrl}reward-11.jpg`, name: '甜酷应援 · 露娜', quote: '耶！连胜气势拉满，今天刷题状态简直封神！✌️' },
+  { img: `${baseUrl}reward-12.jpg`, name: '红发眨眼 · 绯月', quote: '嘘～悄悄给你加满幸运值，下一题也稳稳拿下哦！😉' }
 ];
 const showRewardPreview = ref(false);
 const rewardPreviewData = ref(null);

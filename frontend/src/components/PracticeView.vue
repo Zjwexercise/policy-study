@@ -841,7 +841,11 @@ const REWARD_CARDS = [
   { img: `${rewardBaseUrl}reward-5.jpg`, name: '清凉补给 · 柚子' },
   { img: `${rewardBaseUrl}reward-6.jpg`, name: '风纪监督 · 凛音' },
   { img: `${rewardBaseUrl}reward-7.jpg`, name: '温柔同桌 · 汐颜' },
-  { img: `${rewardBaseUrl}reward-8.jpg`, name: '高冷学姐 · 绯樱' }
+  { img: `${rewardBaseUrl}reward-8.jpg`, name: '高冷学姐 · 绯樱' },
+  { img: `${rewardBaseUrl}reward-9.jpg`, name: '花信少女 · 薇尔' },
+  { img: `${rewardBaseUrl}reward-10.jpg`, name: '紫发傲娇 · 晴璃' },
+  { img: `${rewardBaseUrl}reward-11.jpg`, name: '甜酷应援 · 露娜' },
+  { img: `${rewardBaseUrl}reward-12.jpg`, name: '红发眨眼 · 绯月' }
 ];
 const REWARD_QUOTES = [
   '太稳啦！这道政治题直接秒杀，上岸稳稳的！✨',
