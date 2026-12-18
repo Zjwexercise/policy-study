@@ -27,6 +27,7 @@ import {
 import AnswerSheetModal from './AnswerSheetModal.vue';
 import NoteModal from './NoteModal.vue';
 import ConfirmModal from './ConfirmModal.vue';
+import CorrectRewardModal from './CorrectRewardModal.vue';
 import { currentLang, isThai, t } from '../i18n';
 import { translateQuestion } from '../translateService';
 import {
@@ -611,7 +612,9 @@ const submitDrill = () => {
       origin: { y: 0.8 }
     });
     showToast('🎯 挑战成功！回答正确！');
+    triggerCorrectReward();
   } else {
+    correctStreak.value = 0;
     showToast('❌ 挑战未通过，建议查看解析复习！');
   }
 };
@@ -659,13 +662,16 @@ const doSubmit = async (answer) => {
   curQ.is_correct = isCorrect;
   selectedOptions.value = String(answer).split('');
 
-  // 触发小烟花
+  // 触发小烟花与答对元气鼓励奖励
   if (isCorrect) {
     confetti({
       particleCount: 25,
       spread: 40,
       origin: { y: 0.8 }
     });
+    triggerCorrectReward();
+  } else {
+    correctStreak.value = 0;
   }
 
   // 2. 本地持久化（双重保障，即时生效）
@@ -814,9 +820,71 @@ const nextQuestion = () => {
   }
 };
 
+// 答对夸夸鼓励奖励机制（可随时手动一键开关）
+const rewardBaseUrl = import.meta.env.BASE_URL;
+const REWARD_CARDS = [
+  { img: `${rewardBaseUrl}reward-1.jpg`, name: '元气学姐 · 晴夏' },
+  { img: `${rewardBaseUrl}reward-2.jpg`, name: '银发学霸 · 艾莉' },
+  { img: `${rewardBaseUrl}reward-3.jpg`, name: '比心应援 · 蓝莓' },
+  { img: `${rewardBaseUrl}reward-4.jpg`, name: '送礼鼓励 · 桃奈' },
+  { img: `${rewardBaseUrl}reward-5.jpg`, name: '清凉补给 · 柚子' },
+  { img: `${rewardBaseUrl}reward-6.jpg`, name: '风纪监督 · 凛音' },
+  { img: `${rewardBaseUrl}reward-7.jpg`, name: '温柔同桌 · 汐颜' },
+  { img: `${rewardBaseUrl}reward-8.jpg`, name: '高冷学姐 · 绯樱' }
+];
+const REWARD_QUOTES = [
+  '太稳啦！这道政治题直接秒杀，上岸稳稳的！✨',
+  '哇塞全对！肖四肖八在你面前都是小菜一碟～🌸',
+  '学姐给你比个大大的心！保持这个手感，政治 40+ 稳拿！💖',
+  '这波思路绝了！离一战成硕又迈进一大步啦～🎉',
+  '答得又快又准！偷偷给你加满今日份元气值 ⚡',
+  '真棒呀！休息两秒看看美图，下一题继续轻松拿下！🌟',
+  '厉害厉害！这个考点已经彻底焊死在脑子里啦～📚',
+  '状态火热！继续连胜，上岸通知书正在向你招手！🎓',
+  '完美作答！给你递一杯冰水润润嗓子，考研加油！🧊',
+  '不愧是你！连干扰项都被一眼看穿，太强了！👏'
+];
+const rewardEnabled = ref(localStorage.getItem('policy_reward_cheer_enabled') !== 'false');
+const showRewardModal = ref(false);
+const activeReward = ref(null);
+const correctStreak = ref(0);
+let lastRewardIdx = -1;
+
+const toggleRewardCheer = () => {
+  rewardEnabled.value = !rewardEnabled.value;
+  try { localStorage.setItem('policy_reward_cheer_enabled', String(rewardEnabled.value)); } catch (e) {}
+  showToast(rewardEnabled.value ? '🌸 已开启答对夸夸奖励：每答对一题弹出元气鼓励！' : '🔕 已关闭答对夸夸奖励弹窗');
+};
+
+const disableRewardFromModal = () => {
+  showRewardModal.value = false;
+  rewardEnabled.value = false;
+  try { localStorage.setItem('policy_reward_cheer_enabled', 'false'); } catch (e) {}
+  showToast('🔕 已关闭答对夸夸奖励（顶部工具栏可随时重新开启）');
+};
+
+const triggerCorrectReward = () => {
+  correctStreak.value += 1;
+  if (!rewardEnabled.value) return;
+  let idx = Math.floor(Math.random() * REWARD_CARDS.length);
+  if (REWARD_CARDS.length > 1 && idx === lastRewardIdx) {
+    idx = (idx + 1) % REWARD_CARDS.length;
+  }
+  lastRewardIdx = idx;
+  const card = REWARD_CARDS[idx];
+  const quote = REWARD_QUOTES[Math.floor(Math.random() * REWARD_QUOTES.length)];
+  activeReward.value = { ...card, quote };
+  showRewardModal.value = true;
+};
+
+const handleRewardNext = () => {
+  showRewardModal.value = false;
+  nextQuestion();
+};
+
 // 快捷键支持
 const handleKeyDown = (e) => {
-  if (showNoteModal.value || showAnswerSheet.value) return;
+  if (showNoteModal.value || showAnswerSheet.value || showRewardModal.value) return;
   
   // 排除输入框内的按键
   if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
@@ -1050,6 +1118,21 @@ onUnmounted(() => {
             <CheckSquare class="w-3.5 h-3.5" :class="{ 'text-emerald-600': !singleAutoSubmit }" />
             <span class="hidden sm:inline">{{ singleAutoSubmit ? '单选即选即答' : '单选Enter提交' }}</span>
             <span class="sm:hidden">{{ singleAutoSubmit ? '即答' : 'Enter' }}</span>
+          </button>
+
+          <!-- 答对夸夸鼓励奖励手动开关 -->
+          <button
+            @click="toggleRewardCheer"
+            class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition cursor-pointer select-none"
+            :class="[
+              rewardEnabled
+                ? 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100 shadow-2xs'
+                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+            ]"
+            :title="rewardEnabled ? '已开启：每答对一题弹出元气美少女夸夸鼓励卡片（点击关闭）' : '已关闭：点击开启答对元气鼓励奖励'"
+          >
+            <Sparkles class="w-3.5 h-3.5" :class="{ 'text-pink-500': rewardEnabled }" />
+            <span>{{ rewardEnabled ? '夸夸奖励:开' : '夸夸奖励:关' }}</span>
           </button>
 
           <!-- 答题卡抽屉触发 -->
@@ -1587,6 +1670,16 @@ onUnmounted(() => {
       :loading="resettingWorkbook"
       @close="showResetModal = false"
       @confirm="confirmResetCurrentWorkbook"
+    />
+
+    <CorrectRewardModal
+      :show="showRewardModal"
+      :reward="activeReward"
+      :streak="correctStreak"
+      :has-next="currentIndex < questions.length - 1"
+      @close="showRewardModal = false"
+      @next="handleRewardNext"
+      @disable="disableRewardFromModal"
     />
 
     <!-- Floating Toast Notification -->
